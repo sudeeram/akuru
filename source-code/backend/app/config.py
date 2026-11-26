@@ -1,5 +1,6 @@
 from datetime import datetime
 from functools import lru_cache
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, SecretStr, model_validator
@@ -17,13 +18,14 @@ class TutorTextPilotScope(BaseModel):
 
 
 class TutorTextPilot(TutorTextPilotScope):
-    """Temporary, model-pinned pilot with explicitly evidenced additional grants."""
+    """Model-pinned Tutor release with explicitly evidenced additional grants."""
     additional_scopes: list[TutorTextPilotScope] = Field(default_factory=list, max_length=500)
     model: str = Field(min_length=1)
     prompt_version: str = Field(min_length=1)
     supplementary_prompt_version: str | None = None
     supplementary_evidence_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    expires_at: datetime
+    mode: Literal["pilot", "standing"] = "pilot"
+    expires_at: datetime | None = None
 
     @model_validator(mode="after")
     def require_timezone(self):
@@ -31,8 +33,10 @@ class TutorTextPilot(TutorTextPilotScope):
         keys = [(scope.student_id, scope.subject_id, scope.topic_id) for scope in scopes]
         if len(keys) != len(set(keys)):
             raise ValueError("Tutor pilot scopes must be unique per student, subject and topic")
-        if self.expires_at.tzinfo is None:
+        if self.mode == "pilot" and (self.expires_at is None or self.expires_at.tzinfo is None):
             raise ValueError("Tutor pilot expiry must include its timezone")
+        if self.mode == "standing" and self.expires_at is not None:
+            raise ValueError("Standing Tutor access cannot specify a pilot expiry")
         return self
 
 

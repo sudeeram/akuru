@@ -90,7 +90,7 @@ def tutor_pilot_allowed(settings: Settings, student_id: uuid.UUID, workflow: str
     permitted_workflows = PILOT_WORKFLOWS | ({"tutor_supplementary"} if extra_enabled else set())
     permitted_prompts = {pilot.prompt_version} if pilot else set()
     if extra_enabled: permitted_prompts.add(pilot.supplementary_prompt_version)
-    return bool(pilot and pilot.expires_at > datetime.now(timezone.utc)
+    return bool(pilot and (pilot.mode == "standing" or (pilot.expires_at is not None and pilot.expires_at > datetime.now(timezone.utc)))
         and tutor_pilot_scope(settings, student_id, subject_id, topic_id) is not None
         and workflow in permitted_workflows
         and (model is None or model == pilot.model)
