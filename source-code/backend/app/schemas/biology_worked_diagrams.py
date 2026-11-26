@@ -55,6 +55,25 @@ class PairedLineFacts(StrictModel):
         if any(not self.xAxis.minimum<=p.x<=self.xAxis.maximum or not all(self.yAxis.minimum<=y<=self.yAxis.maximum for y in (p.yA,p.yB))for p in self.points):raise ValueError('Source points must lie within the verified axes.')
         return self
 
+class TriplePoint(PairedPoint):
+    yC: float = Field(ge=-1e9, le=1e9)
+
+
+class TripleLineFacts(PairedLineFacts):
+    kind: Literal['triple_line_graph']
+    labelC: str = Field(min_length=1, max_length=50)
+    points: list[TriplePoint] = Field(min_length=2, max_length=40)
+
+    @model_validator(mode='after')
+    def third_series(self):
+        labels = [label.strip().casefold() for label in (self.labelA, self.labelB, self.labelC)]
+        if not all(labels) or len(set(labels)) != 3:
+            raise ValueError('Use three distinct, nonblank series labels.')
+        if any(not self.yAxis.minimum <= point.yC <= self.yAxis.maximum for point in self.points):
+            raise ValueError('Source points must lie within the verified axes.')
+        return self
+
+
 class StarchLeafFacts(StrictModel):
     kind: Literal['starch_leaf_halves']
     left: Literal['outside_jar_starch_present']

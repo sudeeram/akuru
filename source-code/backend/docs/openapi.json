@@ -3541,6 +3541,7 @@
                 "pyramid_of_numbers": "#/components/schemas/NumberPyramidFacts",
                 "roan_cross": "#/components/schemas/CodominantCrossFacts",
                 "starch_leaf_halves": "#/components/schemas/StarchLeafFacts",
+                "triple_line_graph": "#/components/schemas/TripleLineFacts",
                 "volume_time": "#/components/schemas/VolumeTimeFacts"
               },
               "propertyName": "kind"
@@ -3560,6 +3561,9 @@
               },
               {
                 "$ref": "#/components/schemas/PairedLineFacts"
+              },
+              {
+                "$ref": "#/components/schemas/TripleLineFacts"
               },
               {
                 "$ref": "#/components/schemas/StarchLeafFacts"
@@ -3640,6 +3644,7 @@
                 "pyramid_of_numbers": "#/components/schemas/NumberPyramidFacts",
                 "roan_cross": "#/components/schemas/CodominantCrossFacts",
                 "starch_leaf_halves": "#/components/schemas/StarchLeafFacts",
+                "triple_line_graph": "#/components/schemas/TripleLineFacts",
                 "volume_time": "#/components/schemas/VolumeTimeFacts"
               },
               "propertyName": "kind"
@@ -3659,6 +3664,9 @@
               },
               {
                 "$ref": "#/components/schemas/PairedLineFacts"
+              },
+              {
+                "$ref": "#/components/schemas/TripleLineFacts"
               },
               {
                 "$ref": "#/components/schemas/StarchLeafFacts"
@@ -6538,6 +6546,69 @@
           "generationNote"
         ],
         "title": "ImportWorkedAnswerDraft",
+        "type": "object"
+      },
+      "ImportWorkedAnswerPng": {
+        "additionalProperties": false,
+        "properties": {
+          "altText": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Alttext",
+            "type": "string"
+          },
+          "expectedQuestionRevision": {
+            "minimum": 1.0,
+            "title": "Expectedquestionrevision",
+            "type": "integer"
+          },
+          "explanation": {
+            "maxLength": 6000,
+            "minLength": 20,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "generationNote": {
+            "maxLength": 2000,
+            "minLength": 20,
+            "title": "Generationnote",
+            "type": "string"
+          },
+          "limitations": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Limitations",
+            "type": "string"
+          },
+          "partLabel": {
+            "maxLength": 40,
+            "title": "Partlabel",
+            "type": "string"
+          },
+          "pngBase64": {
+            "maxLength": 2796204,
+            "minLength": 12,
+            "title": "Pngbase64",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expectedQuestionRevision",
+          "partLabel",
+          "title",
+          "explanation",
+          "altText",
+          "limitations",
+          "generationNote",
+          "pngBase64"
+        ],
+        "title": "ImportWorkedAnswerPng",
         "type": "object"
       },
       "Ion": {
@@ -14392,6 +14463,97 @@
         "title": "TopicVisualAssetUpdateRequest",
         "type": "object"
       },
+      "TripleLineFacts": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "triple_line_graph",
+            "title": "Kind",
+            "type": "string"
+          },
+          "labelA": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Labela",
+            "type": "string"
+          },
+          "labelB": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Labelb",
+            "type": "string"
+          },
+          "labelC": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Labelc",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TriplePoint"
+            },
+            "maxItems": 40,
+            "minItems": 2,
+            "title": "Points",
+            "type": "array"
+          },
+          "xAxis": {
+            "$ref": "#/components/schemas/PlotAxis"
+          },
+          "yAxis": {
+            "$ref": "#/components/schemas/PlotAxis"
+          }
+        },
+        "required": [
+          "kind",
+          "xAxis",
+          "yAxis",
+          "labelA",
+          "labelB",
+          "points",
+          "labelC"
+        ],
+        "title": "TripleLineFacts",
+        "type": "object"
+      },
+      "TriplePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "maximum": 1000000000.0,
+            "minimum": -1000000000.0,
+            "title": "X",
+            "type": "number"
+          },
+          "yA": {
+            "maximum": 1000000000.0,
+            "minimum": -1000000000.0,
+            "title": "Ya",
+            "type": "number"
+          },
+          "yB": {
+            "maximum": 1000000000.0,
+            "minimum": -1000000000.0,
+            "title": "Yb",
+            "type": "number"
+          },
+          "yC": {
+            "maximum": 1000000000.0,
+            "minimum": -1000000000.0,
+            "title": "Yc",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "yA",
+          "yB",
+          "yC"
+        ],
+        "title": "TriplePoint",
+        "type": "object"
+      },
       "TutorAdminPresetsResponse": {
         "properties": {
           "avatars": {
@@ -21330,6 +21492,118 @@
           }
         },
         "summary": "Import Worked Answer Draft",
+        "tags": [
+          "official-paper-reviews"
+        ]
+      }
+    },
+    "/api/v1/admin/official-paper-reviews/{paper_id}/questions/{number}/worked-answers/import-png": {
+      "post": {
+        "operationId": "import_worked_answer_png_api_v1_admin_official_paper_reviews__paper_id__questions__number__worked_answers_import_png_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "paper_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Paper Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportWorkedAnswerPng"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Import Worked Answer Png",
         "tags": [
           "official-paper-reviews"
         ]

@@ -124,3 +124,14 @@ class AttachWorkedAnswer(StrictModel):
 
 def parse_solution(value):
     return TypeAdapter(GraphSolution | DiagramSolution).validate_python(value)
+
+
+class ImportWorkedAnswerPng(StrictModel):
+    expectedQuestionRevision: int = Field(ge=1)
+    partLabel: str = Field(max_length=40)
+    title: str = Field(min_length=1, max_length=160)
+    explanation: str = Field(min_length=20, max_length=6000)
+    altText: str = Field(min_length=10, max_length=2000)
+    limitations: str = Field(min_length=1, max_length=2000)
+    generationNote: str = Field(min_length=20, max_length=2000)
+    pngBase64: str = Field(min_length=12, max_length=2_796_204)

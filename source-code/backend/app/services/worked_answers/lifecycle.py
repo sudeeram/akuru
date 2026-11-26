@@ -9,6 +9,7 @@ from app.models import GeneratedWorkedAnswer, OfficialPaperReviewQuestion, Docum
 from app.services.official_paper_reviews import _workspace, _validate_bound_versions, _validate_evidence
 from app.schemas.worked_answers import parse_solution
 from app.schemas.scientific_diagrams import DiagramSolution
+from . import png_import
 from .graphs import validate_source, render, LABEL, RENDERER_VERSION
 from .scientific_diagrams import RENDERER_VERSION as SCIENCE_RENDERER_VERSION
 
@@ -63,19 +64,19 @@ def audit(db,actor,row,action,note=''):
         event_data={'revision':row.revision,'sourceHash':row.source_hash,'note':note}))
 
 
-def _verified_source(db,paper_id,number,expected_revision,graph):
+def _verified_source(db,paper_id,number,expected_revision,part_labels):
     w,q=context(db,paper_id,number)
     if q.revision!=expected_revision:
         raise DomainError('review_conflict','Question changed. Reload before generating.',409)
     parts={p['label']:p for p in q.review_data.get('parts',[])}
-    for label in graph.partLabels:
+    for label in part_labels:
         part=parts.get(label)
         if not part or not part.get('markingPoints') or not part.get('schemeSources'):
             raise DomainError('worked_source_incomplete','Select subparts with reviewed wording and exact marking evidence.',409)
     from app.schemas.official_paper_reviews import ReviewQuestionData
     selected_parts=ReviewQuestionData.model_validate(q.review_data).parts
     for part in selected_parts:
-        if part.label in graph.partLabels:
+        if part.label in part_labels:
             _validate_evidence(db,w.paper_version_id,part.paperSources,'paper')
             _validate_evidence(db,w.scheme_version_id,part.schemeSources,'scheme')
             if not any(s.blockId for s in part.paperSources) or not any(s.blockId for s in part.schemeSources):
@@ -87,7 +88,7 @@ def _verified_source(db,paper_id,number,expected_revision,graph):
 
 
 def create(db,principal,paper_id,number,payload):
-    w,q,digest,manifest=_verified_source(db,paper_id,number,payload.expectedQuestionRevision,payload.graph)
+    w,q,digest,manifest=_verified_source(db,paper_id,number,payload.expectedQuestionRevision,payload.graph.partLabels)
     existing=db.scalars(select(GeneratedWorkedAnswer).where(GeneratedWorkedAnswer.question_id==q.id).order_by(GeneratedWorkedAnswer.created_at.desc())).all()
     if any(r.status in ('queued','processing') for r in existing):
         raise DomainError('generation_running','This question already has a pending generation.',409)
@@ -108,7 +109,7 @@ def import_draft(db,principal,paper_id,number,payload):
     Source, geometry and rendering checks are identical to queued generation;
     scientific approval is required before automatic private attachment.
     """
-    w,q,digest,manifest=_verified_source(db,paper_id,number,payload.expectedQuestionRevision,payload.graph)
+    w,q,digest,manifest=_verified_source(db,paper_id,number,payload.expectedQuestionRevision,payload.graph.partLabels)
     if payload.solution.confidencePercent is None:
         raise DomainError('confidence_required','Provide an estimated confidence and its basis for the draft.',422)
     try:
@@ -143,6 +144,45 @@ def import_draft(db,principal,paper_id,number,payload):
     return response(row,digest)
 
 
+def import_png(db, storage, principal, paper_id, number, payload):
+    _, q, digest, manifest = _verified_source(
+        db, paper_id, number, payload.expectedQuestionRevision, [payload.partLabel])
+    image = png_import.sanitize_png(payload.pngBase64)
+    image_hash = hashlib.sha256(image).hexdigest()
+    solution = {
+        'schemaVersion': 'png-v1', 'pngSha256': image_hash, 'title': payload.title,
+        'limitations': payload.limitations, 'altText': payload.altText,
+        'steps': [{'partLabel': payload.partLabel, 'explanation': payload.explanation}],
+    }
+    for existing in db.scalars(select(GeneratedWorkedAnswer).where(
+        GeneratedWorkedAnswer.question_id == q.id, GeneratedWorkedAnswer.source_hash == digest,
+        GeneratedWorkedAnswer.status.in_(('awaiting_review', 'approved')),
+    )):
+        if existing.solution == solution:
+            return response(existing, digest)
+    answer_id = uuid.uuid4()
+    storage.put(png_import.object_key(answer_id, image_hash), image, 'image/png')
+    row = GeneratedWorkedAnswer(
+        id=answer_id, question_id=q.id, source_hash=digest, source_manifest=manifest,
+        graph_input={'partLabels': [payload.partLabel], 'verificationNote': payload.generationNote},
+        solution=solution, created_by=principal.user.id, status='awaiting_review', revision=1,
+        provenance={'sourceQuestionRevision': q.revision, 'provider': 'Admin import',
+                    'model': 'Externally prepared AI illustration', 'generationNote': payload.generationNote,
+                    'scientificReviewRequired': True},
+    )
+    db.add(row)
+    audit(db, principal.user.id, row, 'imported_png', payload.generationNote)
+    db.commit()
+    db.refresh(row)
+    return response(row, digest)
+
+
+def preview_image(storage, answer_id, solution, step):
+    if solution.get('schemaVersion') == 'png-v1':
+        return png_import.read_png(storage, answer_id, solution)
+    return render(parse_solution(solution), step)
+
+
 def review(db,storage,principal,paper_id,number,answer_id,payload):
     w,q=context(db,paper_id,number)
     row=db.scalar(select(GeneratedWorkedAnswer).where(GeneratedWorkedAnswer.id==answer_id,
@@ -153,7 +193,10 @@ def review(db,storage,principal,paper_id,number,answer_id,payload):
     if row.source_hash!=digest: raise DomainError('worked_answer_stale','Source changed. Generate a new answer from the current source.',409)
     if row.status not in ('awaiting_review','approved','rejected'):
         raise DomainError('worked_answer_not_ready','Wait for a successful generation before reviewing.',409)
+    imported_png = (row.solution or {}).get('schemaVersion') == 'png-v1'
     if payload.action=='edit':
+        if imported_png:
+            raise DomainError('png_reimport_required', 'Import a new PNG draft to change this illustration.', 409)
         if not payload.solution: raise DomainError('solution_required','Provide the edited structured solution.',422)
         try:
             validate_source(payload.solution,row.graph_input)
@@ -165,7 +208,10 @@ def review(db,storage,principal,paper_id,number,answer_id,payload):
         row.reviewed_by=None;row.reviewed_at=None
     elif payload.action=='approve':
         if payload.solution is not None: raise DomainError('save_edits_first','Save and preview edits before approving.',422)
-        solution=parse_solution(row.solution);validate_source(solution,row.graph_input)
+        if imported_png:
+            png_import.read_png(storage, row.id, row.solution)
+        else:
+            solution=parse_solution(row.solution);validate_source(solution,row.graph_input)
         row.status='approved';row.reviewed_by=principal.user.id;row.reviewed_at=datetime.now(timezone.utc)
     else:
         row.status='rejected';row.reviewed_by=principal.user.id;row.reviewed_at=datetime.now(timezone.utc)
@@ -197,15 +243,24 @@ def attach(db,storage,principal,paper_id,number,answer_id,expected_question_revi
         q.status='needs_correction'
         db.add(AuditEvent(actor_id=principal.user.id,action='official_review.question_reopened_for_worked_answer',
             target_type='document',target_id=str(paper_id),event_data={'number':number,'workedAnswerId':str(row.id)}))
-    solution=parse_solution(row.solution)
-    validate_source(solution,row.graph_input)
-    scientific=isinstance(solution,DiagramSolution)
-    from .scientific_diagrams import describe_facts
-    data_text=describe_facts(solution.facts) if scientific else '; '.join(f'{p.x:g}, {p.y:g}' for p in solution.points)
+    imported_png = row.solution.get('schemaVersion') == 'png-v1'
+    if imported_png:
+        from types import SimpleNamespace
+        solution = SimpleNamespace(title=row.solution['title'], limitations=row.solution['limitations'],
+                                   steps=[SimpleNamespace(**step) for step in row.solution['steps']])
+        alt_text = data_text = row.solution['altText']
+    else:
+        solution = parse_solution(row.solution)
+        validate_source(solution, row.graph_input)
+        from .scientific_diagrams import describe_facts
+        scientific = isinstance(solution, DiagramSolution)
+        data_text = describe_facts(solution.facts) if scientific else '; '.join(f'{p.x:g}, {p.y:g}' for p in solution.points)
+
     data=json.loads(json.dumps(q.review_data))
     assets=[]
     for i,step in enumerate(solution.steps):
-        content=render(solution,i); content_hash=hashlib.sha256(content).hexdigest()
+        content = preview_image(storage, row.id, row.solution, i) if imported_png else render(solution, i)
+        content_hash = hashlib.sha256(content).hexdigest()
         key=f'generated-answers/{row.id}/{row.revision}/{i}-{content_hash}.png'
         asset=db.scalar(select(DocumentAsset).where(DocumentAsset.object_key==key))
         if not asset:
@@ -221,7 +276,7 @@ def attach(db,storage,principal,paper_id,number,answer_id,expected_question_revi
             db.add(asset)
         part=next(p for p in data['parts'] if p['label']==step.partLabel)
         entry={'assetId':str(asset.id),'partLabel':step.partLabel,'pointCodes':[p['code'] for p in part['markingPoints']],
-            'caption':solution.title,'altText':(step.explanation if scientific else f"{solution.xAxis.label}; {solution.yAxis.label}. {step.explanation}")[:2000],
+            'caption':solution.title,'altText':alt_text if imported_png else (step.explanation if scientific else f"{solution.xAxis.label}; {solution.yAxis.label}. {step.explanation}")[:2000],
             'status':'approved','origin':'ai_generated','workedAnswerId':str(row.id),
             'explanation':step.explanation,'limitations':solution.limitations,
             'dataText': data_text}

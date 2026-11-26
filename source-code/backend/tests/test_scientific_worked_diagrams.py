@@ -26,6 +26,36 @@ FACTS.extend([
     {'kind':'pyramid_of_numbers','levels':[{'label':'Oak trees','count':4},{'label':'Mice','count':20},{'label':'Foxes','count':2}]},
 ])
 
+TRIPLE_LINE = {
+    'kind': 'triple_line_graph',
+    'xAxis': {'label': 'Time (weeks)', 'minimum': 0, 'maximum': 24, 'tick': 4},
+    'yAxis': {'label': 'Mean shell height (mm)', 'minimum': 14, 'maximum': 22, 'tick': 1},
+    'labelA': '8 °C', 'labelB': '15 °C', 'labelC': '23 °C',
+    'points': [{'x': 0, 'yA': 15, 'yB': 15, 'yC': 15},
+               {'x': 24, 'yA': 16.4, 'yB': 18.2, 'yC': 21.8}],
+}
+FACTS.insert(-1, TRIPLE_LINE)
+
+
+def test_three_series_requires_distinct_labels_and_preserves_third_coordinates():
+    from app.services.worked_answers.scientific_diagrams import describe_facts
+
+    draft = ImportWorkedAnswerDraft.model_validate(payload(TRIPLE_LINE))
+    assert '24: 8 °C 16.4, 15 °C 18.2, 23 °C 21.8' in describe_facts(draft.solution.facts)
+    changed = copy.deepcopy(draft.graph.model_dump())
+    changed['facts']['points'][1]['yC'] = 21
+    with pytest.raises(ValueError, match='scientific facts'):
+        validate_source(draft.solution, changed)
+    duplicate = copy.deepcopy(TRIPLE_LINE)
+    duplicate['labelC'] = ' 8 °C '
+    with pytest.raises(ValidationError, match='distinct'):
+        ImportWorkedAnswerDraft.model_validate(payload(duplicate))
+    outside = copy.deepcopy(TRIPLE_LINE)
+    outside['points'][1]['yC'] = 23
+    with pytest.raises(ValidationError, match='verified axes'):
+        ImportWorkedAnswerDraft.model_validate(payload(outside))
+
+
 def test_number_pyramid_preserves_scale_trophic_order_and_equal_bar_heights():
     from app.services.worked_answers.biology_diagrams import render as render_biology,describe
     facts=ImportWorkedAnswerDraft.model_validate(payload(FACTS[-1])).solution.facts
@@ -195,3 +225,40 @@ def test_paired_graph_rejects_unverified_geometry_and_source_data_changes():
 def test_starch_regions_are_not_reversed_silently():
     body=payload(FACTS[9]);body['graph']['facts']=dict(body['graph']['facts'],left='starch_absent')
     with pytest.raises(ValidationError):ImportWorkedAnswerDraft.model_validate(body)
+
+
+@pytest.mark.integration
+def test_png_import_validates_and_privately_attaches(auth_client):
+    import base64
+
+    client, headers, db, paper, scheme, _, topic = _setup(auth_client)
+    GeneratedWorkedAnswer.__table__.create(db.connection(), checkfirst=True)
+    root = f'/api/v1/admin/official-paper-reviews/{paper[0].id}'
+    assert client.post(root + '/start', headers=headers, json={'schemeDocumentId': str(scheme[0].id)}).status_code == 200
+    assert client.post(root + '/questions', headers=headers, json=_question(paper, scheme, topic)).status_code == 200
+    endpoint = root + '/questions/1/worked-answers'
+    image = render(ImportWorkedAnswerDraft.model_validate(payload(TRIPLE_LINE)).solution, 0)
+    body = dict(expectedQuestionRevision=1, partLabel='a', title='Three-series example',
+                explanation='Plot the values on linear scales and join successive points.',
+                altText='A graph with three labelled temperature lines.', limitations='Illustrative example.',
+                generationNote='Checked the uploaded graph against the original table and scheme.',
+                pngBase64=base64.b64encode(image).decode())
+    assert client.post(endpoint + '/import-png', json=body).status_code == 403
+    malformed = dict(body, pngBase64=base64.b64encode(b'<svg>not a PNG</svg>').decode())
+    assert client.post(endpoint + '/import-png', headers=headers, json=malformed).status_code == 422
+    created = client.post(endpoint + '/import-png', headers=headers, json=body)
+    assert created.status_code == 201, created.text
+    row = created.json()
+    assert row['status'] == 'awaiting_review' and row['assets'] == []
+    assert client.post(endpoint + '/import-png', headers=headers, json=body).json()['id'] == row['id']
+    preview = client.get(endpoint + f"/{row['id']}/steps/0/image")
+    assert preview.content.startswith(b'\x89PNG') and preview.headers['cache-control'] == 'private, no-store'
+    approval = client.post(endpoint + f"/{row['id']}/review", headers=headers,
+                           json={'expectedRevision': row['revision'], 'action': 'approve'})
+    assert approval.status_code == 200, approval.text
+    question = client.get(root).json()['questions'][0]
+    visual, = question['data']['parts'][0]['answerVisuals']
+    assert visual['workedAnswerId'] == row['id']
+    assert visual['origin'] == 'ai_generated' and visual['status'] == 'approved'
+    assert visual['altText'] == body['altText']
+    assert client.get(root + '/chat-releases').json() == []

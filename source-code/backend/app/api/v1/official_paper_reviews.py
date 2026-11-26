@@ -11,9 +11,8 @@ from app.permissions import require_csrf_roles, require_roles
 from app.schemas.official_paper_reviews import (
     CreateReviewCrop, PaperAutoApprovalResponse, PaperReviewResponse, ReviewCropResponse, SaveReviewQuestion, SeedPaperReview, StartPaperReview,
 )
-from app.schemas.worked_answers import GenerateWorkedAnswer, ImportWorkedAnswerDraft, ReviewWorkedAnswer, parse_solution, AttachWorkedAnswer
+from app.schemas.worked_answers import GenerateWorkedAnswer, ImportWorkedAnswerDraft, ReviewWorkedAnswer, ImportWorkedAnswerPng, AttachWorkedAnswer
 from app.services.worked_answers import lifecycle as worked_answers
-from app.services.worked_answers.graphs import render as render_worked_graph
 from app.security import Principal
 from app.services import official_paper_reviews
 from app.storage import ObjectStorage, get_storage
@@ -277,6 +276,13 @@ def import_worked_answer_draft(paper_id: uuid.UUID, number: str, payload: Import
     return worked_answers.import_draft(db,principal,paper_id,number,payload)
 
 
+@router.post('/{paper_id}/questions/{number}/worked-answers/import-png', status_code=201)
+def import_worked_answer_png(paper_id: uuid.UUID, number: str, payload: ImportWorkedAnswerPng,
+    principal: Annotated[Principal, Depends(require_csrf_roles('admin'))],
+    db: Annotated[Session, Depends(get_db)], storage: Annotated[ObjectStorage, Depends(get_storage)]):
+    return worked_answers.import_png(db, storage, principal, paper_id, number, payload)
+
+
 @router.post('/{paper_id}/questions/{number}/worked-answers/{answer_id}/review')
 def review_worked_answer(paper_id: uuid.UUID, number: str, answer_id: uuid.UUID, payload: ReviewWorkedAnswer,
     principal: Annotated[Principal, Depends(require_csrf_roles('admin'))],
@@ -288,11 +294,11 @@ def review_worked_answer(paper_id: uuid.UUID, number: str, answer_id: uuid.UUID,
 @router.get('/{paper_id}/questions/{number}/worked-answers/{answer_id}/steps/{step}/image')
 def preview_worked_answer(paper_id: uuid.UUID, number: str, answer_id: uuid.UUID, step: int,
     principal: Annotated[Principal, Depends(require_roles('admin'))],
-    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)]):
+    db: Annotated[Session, Depends(get_db)], storage: Annotated[ObjectStorage, Depends(get_storage)]):
     row=next((r for r in worked_answers.listing(db,paper_id,number) if r['id']==str(answer_id)),None)
     if not row or not row['solution'] or not 0 <= step < len(row['solution'].get('steps',[])):
         raise DomainError('worked_answer_not_found','Worked answer step not found.',404)
-    return Response(render_worked_graph(parse_solution(row['solution']),step),media_type='image/png',
+    return Response(worked_answers.preview_image(storage, answer_id, row['solution'], step),media_type='image/png',
         headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 

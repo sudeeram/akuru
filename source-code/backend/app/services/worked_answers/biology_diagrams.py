@@ -8,8 +8,15 @@ def describe(f):
         d=f.dominant_count();text=f'Parents {f.parents[0]} × {f.parents[1]}; gametes from each parent are its individual alleles. Offspring '+', '.join(f.outcomes())+f'. Phenotype ratio {d} {f.dominantPhenotype} : {4-d} {f.recessivePhenotype}.'
         if f.target!='phenotype_ratio':text+=f' P({f.target.replace("_"," and ")}) = {f.probability()}; sex and trait are assumed independent when combined.'
         return text
-    if f.kind=='paired_line_graph':
-        return f'{f.xAxis.label} against {f.yAxis.label}. '+ '; '.join(f'{p.x:g}: {f.labelA} {p.yA:g}, {f.labelB} {p.yB:g}'for p in f.points)+'. Join consecutive observations separately for each series with straight segments; no fitted trend or invented observations.'
+    if f.kind in ('paired_line_graph', 'triple_line_graph'):
+        series = [('yA', f.labelA), ('yB', f.labelB)]
+        if f.kind == 'triple_line_graph':
+            series.append(('yC', f.labelC))
+        observations = '; '.join(
+            f"{p.x:g}: " + ', '.join(f'{label} {getattr(p, field):g}' for field, label in series)
+            for p in f.points
+        )
+        return f'{f.yAxis.label} against {f.xAxis.label}. {observations}. Join adjacent observations for each series with straight lines.'
     return 'Left/outside the jar: iodine turns blue-black, indicating starch. Right/inside the carbon-dioxide-absorbing jar: iodine remains yellow/orange/brown, indicating no starch. Labels and colours must agree.'
 
 def render(page,f,text,line,arrow):
@@ -39,7 +46,7 @@ def render(page,f,text,line,arrow):
             p=f.probability();text((65,480,750,520),f'P({f.target.replace("_"," and ")}) = {p} = {float(p)*100:g}%',17)
             text((65,538,750,575),'Combined sex/trait calculation assumes independent inheritance.',12)
         else:text((65,510,750,560),'Ratios are probabilities, not guaranteed numbers in a small family.',12)
-    elif f.kind=='paired_line_graph':
+    elif f.kind in ('paired_line_graph', 'triple_line_graph'):
         left,right,top,bottom=115,720,145,480
         def px(v):return left+(v-f.xAxis.minimum)/(f.xAxis.maximum-f.xAxis.minimum)*(right-left)
         def py(v):return bottom-(v-f.yAxis.minimum)/(f.yAxis.maximum-f.yAxis.minimum)*(bottom-top)
@@ -54,13 +61,26 @@ def render(page,f,text,line,arrow):
         line((left,top),(left,bottom));line((left,bottom),(right,bottom))
         page.insert_htmlbox((15,180,45,470),'<div>'+escape(f.yAxis.label)+'</div>',css='* {font-family: sans-serif; font-size:13px;}',rotate=90)
         text((270,516,725,548),f.xAxis.label,13)
-        for field,label,color,ly in [('yA',f.labelA,(.05,.3,.65),92),('yB',f.labelB,(.65,.15,.1),115)]:
-            line((440,ly+7),(480,ly+7),2,color);text((490,ly-7,740,ly+18),label,13)
+        series = [('yA', f.labelA, (.05, .3, .65)), ('yB', f.labelB, (.65, .15, .1))]
+        if f.kind == 'triple_line_graph':
+            series.append(('yC', f.labelC, (.15, .45, .22)))
+        for index, (field, label, color) in enumerate(series):
+            if f.kind == 'triple_line_graph':
+                legend_x = 115 + 200 * index
+                line((legend_x, 109), (legend_x + 36, 109), 2, color)
+                text((legend_x + 43, 97, legend_x + 195, 126), label, 13)
+            else:
+                ly = 92 + 23 * index
+                line((440, ly + 7), (480, ly + 7), 2, color)
+                text((490, ly - 7, 740, ly + 18), label, 13)
             previous=None
             for p in f.points:
                 x,y=px(p.x),py(getattr(p,field))
                 if previous:line(previous,(x,y),2,color)
-                page.draw_circle((x,y),2.7,color=color,fill=color);previous=(x,y)
+                page.draw_circle((x, y), 2.7, color=color, fill=color)
+                previous = (x, y)
+            if f.kind == 'triple_line_graph':
+                text((right + 7, y - 9, 795, y + 16), label, 11)
         text((115,554,750,579),'Straight joins connect verified source observations; no extrapolation.',11)
     else:
         # Two labelled regions; colour is not the sole carrier of meaning.

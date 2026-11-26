@@ -23,7 +23,8 @@ type Step = {
   }[];
 };
 type Solution = {
-  schemaVersion: 'graph-v1' | 'science-diagram-v1';
+  schemaVersion: 'graph-v1' | 'science-diagram-v1' | 'png-v1';
+  altText?: string;
   facts?: Record<string, unknown>;
   title: string;
   xAxis?: Axis;
@@ -353,7 +354,7 @@ export function GeneratedWorkedAnswers({
                 <summary>Part {step.partLabel} — preview worked answer</summary>
                 <LearningImage
                   src={`/api/v1/${root}/${row.id}/steps/${index}/image?revision=${row.revision}`}
-                  description={step.explanation}
+                  description={row.solution?.altText ?? step.explanation}
                 />
                 <p>{step.explanation}</p>
                 <p className="small">{row.solution?.limitations}</p>
@@ -385,15 +386,17 @@ export function GeneratedWorkedAnswers({
                   />
                 </label>
                 <div className="button-row">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setEditingId(row.id);
-                      setEdit(structuredClone(row.solution));
-                    }}
-                  >
-                    Edit worked-answer explanation
-                  </Button>
+                  {row.solution?.schemaVersion !== 'png-v1' && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setEditingId(row.id);
+                        setEdit(structuredClone(row.solution));
+                      }}
+                    >
+                      Edit worked-answer explanation
+                    </Button>
+                  )}
                   <Button
                     disabled={
                       busy ||
