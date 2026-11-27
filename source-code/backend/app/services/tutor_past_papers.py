@@ -272,15 +272,15 @@ def require_access(db, settings, principal, session):
         raise DomainError('subject_not_enrolled', 'Choose one of your enrolled subjects.', 403)
 
 
-def eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None):
-    return list(_iter_eligible(db, student_id, subject_id, topic_refs=topic_refs, release_ids=release_ids))
+def eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None, concept=None):
+    return list(_iter_eligible(db, student_id, subject_id, topic_refs=topic_refs, release_ids=release_ids, concept=concept))
 
 
 def has_eligible_release(db, student_id, subject_id):
     return next(_iter_eligible(db, student_id, subject_id), None) is not None
 
 
-def _iter_eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None):
+def _iter_eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None, concept=None):
     coverage = curriculum_plans.student_coverage(db, student_id, subject_id)
     if coverage.status != 'ready':
         raise DomainError('assessment_coverage_not_ready', coverage.message, 409)
@@ -293,9 +293,11 @@ def _iter_eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=N
     ).where(TutorPaperRelease.enabled.is_(True), TutorPaperRelease.snapshot['subjectId'].as_string() == subject_id)
     if release_ids is not None:
         query = query.where(TutorPaperRelease.id.in_(release_ids))
+    concept_words = _concept_words(concept) if concept else None
     yield from (r for r in db.scalars(query).all()
         if r.snapshot['subjectId'] == subject_id and set(r.snapshot['part']['topicRefs']).issubset(allowed & published)
-        and r.snapshot['part']['topicRefs'] and (topic_refs is None or set(r.snapshot['part']['topicRefs']).issubset(topic_refs)) and _live(db, r))
+        and r.snapshot['part']['topicRefs'] and (topic_refs is None or set(r.snapshot['part']['topicRefs']).issubset(topic_refs))
+        and (concept_words is None or _part_matches_concept(r, concept_words)) and _live(db, r))
 
 
 def _practice(db, session):
@@ -384,10 +386,56 @@ def selection_pool(releases):
     return list(selected.values())
 
 
+_CONCEPT_SCOPE = re.compile(
+    r"\b(?:related to|on the topic of|about|covering|on|from)\s+([^.!?;\n]+)", re.I
+)
+
+
+def requested_concept(message):
+    # Search each possible start independently so “from a past paper related
+    # to plant cells” can skip the paper qualifier and retain the actual concept.
+    for marker in re.finditer(r"\b(?:related to|on the topic of|about|covering|on|from)\s+", message, re.I):
+        match = _CONCEPT_SCOPE.match(message, marker.start())
+        if not match:
+            continue
+        candidate = re.split(
+            r"\s*(?:,|\band (?:tell|show|include|name|mention)\b|\b(?:from|related to)\s+(?=(?:a |the )?past[- ]paper))",
+            match[1], maxsplit=1, flags=re.I,
+        )[0].strip()
+        candidate = re.sub(r"^(?:the topic of|the concept of)\s+", "", candidate, flags=re.I)
+        if not candidate or re.search(r"\b(?:past[- ]papers?|exam papers?|(?:igcse|biology|chemistry|maths|physics|french|english|ict) papers?|this paper|this subject|any available|"
+                                      r"this topic|that topic|same topic)\b", candidate, re.I):
+            continue
+        if re.match(r"^(?:paper\s+|\d{1,2}[a-z]{1,3}\b|(?:january|june|november)\s+\d{4})", candidate, re.I):
+            continue
+        return candidate
+    return None
+
+
+def _concept_words(value):
+    return [word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith(('ss', 'is', 'us')) else word
+            for word in re.findall(r"[^\W_]+", value.lower())]
+
+
+def _part_matches_concept(release, target):
+    # A mention in a shared stem or examiner comment cannot make an unrelated
+    # subpart eligible. Check the wording before revalidating source evidence.
+    words = _concept_words(release.snapshot['part'].get('prompt', ''))
+    return bool(target) and any(words[i:i + len(target)] == target for i in range(len(words) - len(target) + 1))
+
+
+def require_concept_match(releases, concept):
+    if concept and not releases:
+        raise DomainError('practice_question_unavailable',
+            f'No released past-paper question matches “{concept}” in your available topics. Try a broader topic or a different concept.', 409)
+
+
 def select_question(db, settings, principal, session, key, message):
     require_access(db, settings, principal, session)
-    pool = selection_pool(eligible(db, principal.user.id, session.subject_id))
-    # Only exact identity filters; never silently substitute a different component/session.
+    # Apply the learner's curriculum scope before the exact paper selectors.
+    from app.services.tutor_question_sets import practice_topic_scope
+    refs, concept = practice_topic_scope(db, settings, principal, session, message)
+    pool = selection_pool(eligible(db, principal.user.id, session.subject_id, topic_refs=refs, concept=concept))
     requested = identity(message)
     subject_text = re.sub(r'human[ -]biology', 'human_biology', message, flags=re.I)
     for subject, canonical in [('maths','maths'),('mathematics','maths'),('human_biology','human-biology'),('physics','physics'),('biology','biology'),('english','english'),('french','french'),('ict','ict'),('chemistry','chemistry')]:
@@ -398,7 +446,8 @@ def select_question(db, settings, principal, session, key, message):
             pool = [r for r in pool if str(r.snapshot.get(field, '')).lower() == str(requested[field]).lower()]
     if requested['part']:
         pool = [r for r in pool if r.part_label == requested['part']]
-    elif requested['number'] and len(pool) > 1:
+    require_concept_match(pool, concept)
+    if not requested['part'] and requested['number'] and len(pool) > 1:
         raise DomainError('practice_question_ambiguous', 'Choose a subpart: ' + ', '.join(f"{r.snapshot['component']} Q{question_label(r.snapshot['number'], r.part_label)}" for r in pool[:12]), 409)
     if not pool:
         raise DomainError('practice_question_unavailable', 'No released past-paper question matches within your published, covered topics. Try asking for any available question in this subject, or ask Admin to release more reviewed items.', 409)

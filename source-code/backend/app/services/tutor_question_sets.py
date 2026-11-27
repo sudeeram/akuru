@@ -54,7 +54,7 @@ def _normal(value):
     return re.sub(r'[^a-z0-9]+', ' ',value.lower()).strip()
 
 
-def resolve_topics(db, settings, principal, session, message):
+def resolve_topics(db, settings, principal, session, message, *, concept=None):
     options = tutor_sessions.options(db, principal.user.id, settings)
     subject = next((s for s in options.subjects if s.id == session.subject_id),None)
     choices = subject.topics if subject else []
@@ -75,7 +75,7 @@ def resolve_topics(db, settings, principal, session, message):
         if previous:found=[t for t in choices if t.topicRef in previous.topic_refs]
     if not found:
         has_scope = explicit or bool(re.search(r'\b(?:from|about|on)\s+(?!this subject|this topic|this paper|any available)',message,re.I))
-        if has_scope:
+        if has_scope and (explicit or not concept):
             raise DomainError('practice_topic_ambiguous','Please name an accessible published topic or its code. Available topics: '+', '.join(t.title for t in choices[:22]),409)
         if session.chat_scope == 'topic':
             found=[t for t in choices if t.topicRef == db.get(TextbookTopic,session.active_topic_id).public_ref]
@@ -84,6 +84,19 @@ def resolve_topics(db, settings, principal, session, message):
     if session.chat_scope == 'topic' and any(t.topicRef != db.get(TextbookTopic,session.active_topic_id).public_ref for t in found):
         raise DomainError('practice_topic_scope','Use Subject chat or switch the active topic to practise a different topic.',409)
     return found
+
+
+def practice_topic_scope(db, settings, principal, session, message, *, topics=None):
+    concept = papers.requested_concept(message)
+    named_scope = bool(re.search(r'\b(?:topic|unit|module)\s*(?:\d|[a-z]{2,}-)', message, re.I))
+    if topics is None and not (concept or named_scope):
+        return None, None
+    if topics is None:
+        topics = resolve_topics(db, settings, principal, session, message, concept=concept)
+    if concept and (re.fullmatch(r'(?:topic|unit|module)\s+[\w-]+', concept, re.I)
+                    or any(_normal(concept) in {_normal(t.title), _normal(t.code)} for t in topics)):
+        concept = None
+    return {t.topicRef for t in topics}, concept
 
 
 def latest(db, session):
@@ -363,14 +376,18 @@ def handle(db,settings,principal,session,payload,generator=None):
             for name in ['chemistry','biology','physics','french','maths','ict','english']:
                 if re.search(rf'(?<![-\w]){name}\b',subject_text,re.I) and session.subject_id != name:
                     raise DomainError('practice_subject_mismatch','Open Subject chat for the requested enrolled subject.',409)
-            topics=resolve_topics(db,settings,principal,session,text)
+            concept = papers.requested_concept(text) if spec['kind']=='official' else None
+            topics=resolve_topics(db,settings,principal,session,text,concept=concept)
             refs=[t.topicRef for t in topics]
-            pool=papers.selection_pool(papers.eligible(db,principal.user.id,session.subject_id,topic_refs=set(refs)))
+            if spec['kind']=='official':
+                _, concept = practice_topic_scope(db,settings,principal,session,text,topics=topics)
+            pool=papers.selection_pool(papers.eligible(db,principal.user.id,session.subject_id,topic_refs=set(refs),concept=concept))
             identity=papers.identity(text)
             pool=[r for r in pool if set(r.snapshot['part']['topicRefs'])<=set(refs)]
             for key in ['component','year','session','number']:
                 if identity[key] is not None:pool=[r for r in pool if str(r.snapshot.get(key,'')).lower()==str(identity[key]).lower()]
             if identity['part']:pool=[r for r in pool if r.part_label==identity['part']]
+            papers.require_concept_match(pool,concept)
             if not pool:raise DomainError('practice_question_unavailable','No released approved past-paper examples match this topic and your coverage. Ask Admin to release suitable content.',409)
             random.SystemRandom().shuffle(pool)
             old_ids={i.get('releaseId') for previous in db.scalars(select(TutorQuestionSet).where(TutorQuestionSet.student_id==principal.user.id)).all() for i in previous.items}

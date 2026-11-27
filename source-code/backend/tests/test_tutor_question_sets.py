@@ -175,3 +175,29 @@ def test_generation_failed_check_never_serves_unchecked_question(auth_client,mon
     assert value['practiceSet']['question'] is None
     assert 'Retry generation' in value['followUpChoices']
     assert db.scalar(select(TutorQuestionSet)).items==[{},{}]
+
+@pytest.mark.integration
+def test_concept_request_never_substitutes_an_unrelated_paper_question(auth_client, monkeypatch):
+    _, _, _, _, _, send = begin(auth_client, monkeypatch)
+    for prompt in (
+        "Can you give me a question from a past paper related to plant cells? Tell me what's the past paper also",
+        "Give me 3 past-paper questions about plant cells.",
+    ):
+        result = send(prompt)
+        assert "No released past-paper question matches “plant cells”" in result["content"]
+        assert not result.get("pastPaper") and not result.get("practiceSet")
+    result = send("Give me 2 past-paper questions about chromatograms.")
+    state = result["practiceSet"]
+    assert state["availableCount"] == 1
+    assert "chromatogram" in state["question"]["prompt"].lower()
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("Ask me a question from igcse chemistry paper?", None),
+    ("Discuss 1C question 3(a)", None),
+    ("Give me a question from a past paper related to plant cells. Name the paper.", "plant cells"),
+    ("Give me 2 questions on plant cells from a past paper", "plant cells"),
+    ("Give me 3 questions about plant cells and tell me which paper", "plant cells"),
+])
+def test_concept_phrase_identification(message, expected):
+    assert sets.papers.requested_concept(message) == expected
