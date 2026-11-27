@@ -12,7 +12,7 @@ from app.schemas.curriculum_plans import (
     QuestionPoolDiagnosticResponse, SavePlanRequest,
 )
 from app.permissions import require_csrf_roles, require_roles
-from app.security import Principal, get_principal
+from app.security import Principal
 from app.services.curriculum import get_catalog
 from app.services.curriculum_plans import (
     create_next_draft, get_plan, publish_plan, question_pool_diagnostic, save_plan, student_coverage,
@@ -24,7 +24,7 @@ router = APIRouter(tags=["curriculum"])
 
 @router.get("/catalog", response_model=CatalogResponse)
 def catalog(
-    _principal: Annotated[Principal, Depends(get_principal)],
+    _principal: Annotated[Principal, Depends(require_roles("admin", "parent", "student"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> CatalogResponse:
     return get_catalog(db)

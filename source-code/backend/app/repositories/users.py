@@ -38,5 +38,5 @@ class UserRepository:
 
     def portal_accounts(self) -> list[User]:
         return list(self.db.execute(
-            select(User).where(User.role.in_(("parent", "student"))).order_by(User.display_name)
+            select(User).where(User.role.in_(("parent", "student", "operator"))).order_by(User.display_name)
         ).scalars())

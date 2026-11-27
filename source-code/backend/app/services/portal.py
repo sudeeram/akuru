@@ -1,4 +1,7 @@
 import uuid
+from datetime import datetime, timezone
+
+from app.config import get_settings
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -8,8 +11,8 @@ from app.repositories.students import StudentRepository
 from app.repositories.users import UserRepository
 from app.schemas.student_avatar import public_avatar
 from app.security import Principal
-from app.services import assessments, mastery, study_plans, weaknesses
-from app.models import Assessment, Textbook, TextbookGroup, TextbookTopic, TextbookTopicDocument
+from app.services import assessments, mastery, study_plans, tutor_release, weaknesses
+from app.models import Assessment, Textbook, TextbookGroup, TextbookTopic, TextbookTopicDocument, StudentTutorPilot
 
 
 GRADES = ("Grade 10", "Grade 11")
@@ -29,12 +32,16 @@ SUBJECT_PRESENTATION = {
 
 def student_rows(db: Session, principal: Principal) -> list[dict]:
     repository = StudentRepository(db)
+    show_tutor_release = principal.user.role == "admin" and not principal.user.must_change_password
+    scoped_release = get_settings().tutor_text_pilot if show_tutor_release else None
+    overrides = {row.student_id: row for row in db.scalars(select(StudentTutorPilot))} if show_tutor_release else {}
+    now = datetime.now(timezone.utc)
     result = []
     for user, profile in repository.visible_students(principal.user.role, principal.user.id):
         progression = repository.progression(user.id)
         subject_ids = repository.subject_ids(user.id)
         current = next((row for row in progression if row.is_current), progression[-1] if progression else None)
-        result.append({
+        row = {
             "id": str(user.id),
             "username": user.username,
             "name": user.display_name,
@@ -55,11 +62,23 @@ def student_rows(db: Session, principal: Principal) -> list[dict]:
             "needsConfiguration": not bool(current and subject_ids),
             "accountRef": user.public_ref,
             "lastLoginAt": user.last_login_at.isoformat() if user.last_login_at else None,
-        })
+        }
+        if show_tutor_release:
+            row["tutorRelease"] = tutor_release.summary(scoped_release, user.id, overrides.get(user.id), now)
+        result.append(row)
     return result
 
 
 def get_portal_state(db: Session, principal: Principal) -> dict:
+    if principal.user.role == "operator":
+        user = principal.user
+        return {
+            "user": {"id": str(user.id), "username": user.username, "name": user.display_name,
+                     "role": user.role, "mustChangePassword": user.must_change_password},
+            "catalog": {key: [] for key in ("courses", "activeCourses", "grades", "terms", "kinds", "progressionPairs")},
+            "accounts": [], "subjects": [], "students": [],
+
+        }
     catalog = CatalogRepository(db)
     courses = catalog.courses()
     subjects = catalog.subjects()

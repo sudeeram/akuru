@@ -25,6 +25,7 @@ def _settings(**overrides) -> Settings:
 def _db(active_assessment=None) -> Mock:
     db = Mock()
     db.scalar.return_value = active_assessment
+    db.get.return_value = None
     return db
 
 

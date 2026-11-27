@@ -17,7 +17,7 @@ class UserResponse(BaseModel):
     id: str
     username: str
     name: str
-    role: Literal["admin", "parent", "student"]
+    role: Literal["admin", "parent", "student", "operator"]
     mustChangePassword: bool
 
 

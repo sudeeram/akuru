@@ -110,6 +110,12 @@ const parentNav = [
   ['profile', 'My profile', Users],
   ['security', 'Account security', KeyRound],
 ] as const;
+import { StaffCoinWorkspace, StudentCoinIndicator, useStudentWallet } from '@/features/student-coins';
+
+const operatorNav = [
+  ['today', 'Account support', Users],
+  ['security', 'Account security', KeyRound],
+] as const;
 const adminNav = [
   ['today', 'Admin overview', LayoutDashboard],
   ['accounts', 'Accounts & enrolments', Users],
@@ -121,6 +127,7 @@ const adminNav = [
   ['flashcards', 'Flashcard release', Layers3],
   ['blueprints', 'Mock blueprints', Clock3],
   ['ai-accounts', 'OpenAI accounts', KeyRound],
+  ['ai-coins', 'AI Coins', Gauge],
   ['tutor-presets', 'Tutor presets', Bot],
   ['tutor-quotas', 'Tutor allowances', Gauge],
   ['tutor-history', 'Tutor history & safety', ShieldCheck],
@@ -286,6 +293,7 @@ export function Portal() {
     };
   }, [data?.user.id]);
   const role = data?.user.role as PortalRole | undefined;
+  const wallet = useStudentWallet(role === 'student' && !data?.user.mustChangePassword ? data?.user.id : undefined);
   const view = role ? viewForPath(role, location.pathname) : 'today';
   useEffect(() => {
     if (!data || !role) return;
@@ -525,6 +533,7 @@ export function Portal() {
         <PasswordChange data={data} refresh={refresh} />
       </PublicLayout>
     );
+  const operator = data.user.role === 'operator';
   const parent = data.user.role === 'parent';
   const admin = data.user.role === 'admin';
   const RoleLayout = admin
@@ -548,7 +557,8 @@ export function Portal() {
       subjects: [],
       courses: {},
     };
-  const nav = admin ? adminNav : parent ? parentNav : studentNav;
+  const nav = admin ? adminNav : operator ? operatorNav : parent ? parentNav :
+    studentNav.filter(([id]) => id !== 'tutor-room' || wallet.data?.features.tutor_text !== false || wallet.data?.features.tutor_voice !== false);
   const requestedSubject =
     typeof location.search.subject === 'string'
       ? location.search.subject
@@ -597,7 +607,7 @@ export function Portal() {
     <RoleLayout>
       <PortalShell
         context={
-          admin ? 'Admin portal' : parent ? 'Family portal' : 'Student portal'
+          admin ? 'Admin portal' : operator ? 'Operator portal' : parent ? 'Family portal' : 'Student portal'
         }
         title={
           describeRoute(location.pathname)?.label ??
@@ -677,6 +687,7 @@ export function Portal() {
                   : [
                         'accounts',
                         'ai-accounts',
+                        'ai-coins',
                         'tutor-presets',
                         'tutor-quotas',
                       ].includes(id)
@@ -708,11 +719,14 @@ export function Portal() {
             <Link href="/ui-features" className="ak-return">
               <Palette size={16} /> UI features
             </Link>
-          ) : !parent ? (
+          ) : !parent && !operator ? (
+            <>
+            {wallet.data && <StudentCoinIndicator wallet={wallet.data} />}
             <CommunityNotificationButton
               actorRef={data.user.id}
               open={() => navigateTo('/student/community?section=feed')}
             />
+            </>
           ) : undefined
         }
         account={
@@ -737,7 +751,7 @@ export function Portal() {
               <span>
                 {data.user.name}
                 <small>
-                  {admin ? 'Administrator' : parent ? 'Parent' : child.grade}
+                  {admin ? 'Administrator' : operator ? 'Operator' : parent ? 'Parent' : child.grade}
                 </small>
               </span>
             </button>
@@ -802,6 +816,8 @@ export function Portal() {
             />
           ) : view === 'security' ? (
             <AccountSecurity notify={notify} />
+          ) : operator || (admin && view === 'ai-coins') ? (
+            <StaffCoinWorkspace actor={data.user.id} admin={admin} />
           ) : view === 'community' && !admin && !parent ? (
             <StudentCommunity
               actorRef={data.user.id}
@@ -811,6 +827,7 @@ export function Portal() {
           ) : view === 'community-reports' && admin ? (
             <CommunityModeration actorRef={data.user.id} />
           ) : admin ? (
+            <>
             <AdminWorkspace
               key={view}
               data={data}
@@ -821,6 +838,7 @@ export function Portal() {
               search={location.searchStr}
               navigate={navigateTo}
             />
+            </>
           ) : !child.id ? (
             <section className="panel">
               <h2>No children linked yet</h2>

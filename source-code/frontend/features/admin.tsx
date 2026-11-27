@@ -1,4 +1,6 @@
 'use client';
+import { AccountTablePagination, useAccountTablePagination } from '@/components/portal/account-table-pagination';
+import { CreateOperatorAccount, StaffCoinWorkspace } from './student-coins';
 import {
   ExamDocumentWorkflow,
   useExamWorkflows,
@@ -284,6 +286,26 @@ export function AdminWorkspace(p: Props) {
       details: Record<string, unknown>;
     }>
   >([]);
+  const [securitySearch, setSecuritySearch] = useState('');
+  const securityRows = securityEvents.map((event) => {
+    const account = p.data.accounts.find(
+      (item) => item.id === event.targetRef || item.publicRef === event.targetRef,
+    );
+    const username = typeof event.details.username === 'string' ? event.details.username : account?.username;
+    const role = typeof event.details.role === 'string' ? event.details.role : account?.role;
+    return {
+      event,
+      activity: event.action === 'account.created' ? 'Account created' : event.action.replace(/^account\./, '').replaceAll('_', ' '),
+      account: username ? [username, role].filter(Boolean).join(' · ') : '—',
+      occurredAt: new Date(event.occurredAt).toLocaleString(),
+      details: typeof event.details.sessionsRevoked === 'number'
+        ? `${event.details.sessionsRevoked} sessions revoked`
+        : event.details.reason === 'current_password_incorrect' ? 'Incorrect current password' : '—',
+    };
+  }).filter(({ event, activity, account, occurredAt, details }) =>
+    [activity, account, event.actorName, occurredAt, details, event.occurredAt.slice(0, 10)]
+      .join(' ').toLowerCase().includes(securitySearch.trim().toLowerCase()),
+  );
   const [grade, setGrade] = useState('Grade 10'),
     [term, setTerm] = useState('Term1'),
     [progression, setProgression] = useState<string[]>(['Grade 10|Term1']),
@@ -360,8 +382,29 @@ export function AdminWorkspace(p: Props) {
     [blueprintQuestions, setBlueprintQuestions] = useState('4'),
     [blueprintSkills, setBlueprintSkills] = useState('knowledge, application');
   const parents = p.data.accounts.filter((a) => a.role === 'parent');
+  const accountSearch = filters.q.trim().toLowerCase();
+  const filteredStudents = p.data.students.filter((item) =>
+    `${item.name} ${item.username} ${item.grade}`.toLowerCase().includes(accountSearch));
+  const filteredParents = parents.filter((item) =>
+    `${item.name} ${item.username}`.toLowerCase().includes(accountSearch));
+  const accountPagination = useAccountTablePagination(filteredStudents.length + filteredParents.length, accountSearch);
+  const studentCount = filteredStudents.length;
+  const pagedStudents = filteredStudents.slice(accountPagination.start, accountPagination.end);
+  const pagedParents = filteredParents.slice(Math.max(0, accountPagination.start - studentCount),
+    Math.max(0, accountPagination.end - studentCount));
   const lastLogin = (value?: string | null) =>
     value ? new Date(value).toLocaleString() : 'Never signed in';
+  const [tutorStudent, setTutorStudent] = useState<Student | null>(null);
+  const [tutorMode, setTutorMode] = useState<'none' | 'pilot'>('pilot');
+  const [tutorExpiry, setTutorExpiry] = useState('');
+  function editTutorRelease(student: Student) {
+    const expiry = student.tutorRelease?.expiresAt;
+    const date = expiry ? new Date(expiry) : null;
+    const local = date ? new Date(date.getTime() - date.getTimezoneOffset() * 60000) : null;
+    setTutorStudent(student);
+    setTutorMode('pilot');
+    setTutorExpiry(local?.toISOString().slice(0, 16) ?? '');
+  }
   async function resetPassword() {
     if (!resetTarget) return;
     setBusy(true);
@@ -522,7 +565,7 @@ export function AdminWorkspace(p: Props) {
     return () => {
       active = false;
     };
-  }, [currentView]);
+  }, [currentView, p.data.accounts]);
   useEffect(() => {
     if (currentView !== 'library' || !processingDocuments) return;
     const timer = window.setInterval(() => void refreshPortal(), 2000);
@@ -778,6 +821,9 @@ export function AdminWorkspace(p: Props) {
           {error}
         </div>
       )}
+      {p.view === 'accounts' && (
+        <StaffCoinWorkspace actor={p.data.user.id} admin accountsOnly />
+      )}
       {p.view === 'units' && (
         <nav
           className="secondary-nav"
@@ -884,7 +930,7 @@ export function AdminWorkspace(p: Props) {
                   [
                     '/admin/accounts',
                     '1. Accounts & enrolments',
-                    `${p.data.students.length} learners · confirm grade, term and subjects`,
+                    `${p.data.students.length} learners · confirm enrolment`,
                   ],
                   [
                     '/admin/textbooks',
@@ -915,7 +961,7 @@ export function AdminWorkspace(p: Props) {
             </section>
             {p.data.students.some((s) => s.needsConfiguration) && (
               <div className="error spaced">
-                Some existing learners need grade, term and subject confirmation
+                Some existing learners need enrolment confirmation
                 in Accounts & enrolments. Historical work is preserved.
               </div>
             )}
@@ -923,25 +969,6 @@ export function AdminWorkspace(p: Props) {
         )}
         {p.view === 'accounts' && (
           <>
-            <FilterToolbar
-              search={filters.q}
-              onSearch={(q) => setFilters({ q })}
-              placeholder="Find learner or parent…"
-              onClear={() => setFilters({ q: '' })}
-            >
-              <Button
-                onClick={() => {
-                  setEditId('');
-                  setUsername('');
-                  setName('');
-                  setPassword('');
-                  setRole('parent');
-                  setAccountOpen(true);
-                }}
-              >
-                Create account
-              </Button>
-            </FilterToolbar>
             <EditorDrawer
               busy={busy}
               open={accountOpen}
@@ -969,10 +996,7 @@ export function AdminWorkspace(p: Props) {
                               password,
                               role,
                               parentId,
-                              level: 'iGCSE',
-                              grade,
-                              term,
-                              progression,
+                              level: 'iGCSE', grade, term, progression,
                               subjects: enrolled,
                             }
                           : { username, name, password, role },
@@ -1061,6 +1085,61 @@ export function AdminWorkspace(p: Props) {
             </EditorDrawer>
             <section className="panel">
               <h2>Learners & family accounts</h2>
+              <FilterToolbar
+                search={filters.q}
+                onSearch={(q) => setFilters({ q })}
+                placeholder="Find learner or parent…"
+                onClear={() => setFilters({ q: '' })}
+              >
+                <Button
+                  onClick={() => {
+                    setEditId('');
+                    setUsername('');
+                    setName('');
+                    setPassword('');
+                    setRole('parent');
+                    setAccountOpen(true);
+                  }}
+                >
+                  Create account
+                </Button>
+              </FilterToolbar>
+              {tutorStudent && (
+                <form
+                  className="panel stack"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const expiresAt = tutorMode === 'pilot' ? new Date(tutorExpiry).toISOString() : null;
+                    void run(async () => {
+                      await api(`admin/accounts/${tutorStudent.accountRef}/tutor-release`, {
+                        mode: tutorMode,
+                        expiresAt,
+                      });
+                      setTutorStudent(null);
+                    }, 'Tutor release saved.');
+                  }}
+                >
+                  <h3>Tutor release for {tutorStudent.name}</h3>
+                  <label>
+                    Release
+                    <select value={tutorMode} onChange={(event) => setTutorMode(event.target.value === 'pilot' ? 'pilot' : 'none')}>
+                      <option value="pilot">Limited-time pilot</option>
+                      <option value="none">No individual Tutor grant</option>
+                    </select>
+                  </label>
+                  {tutorMode === 'pilot' && (
+                    <label>
+                      Expiry date and time (local time)
+                      <input type="datetime-local" required value={tutorExpiry}
+                        onChange={(event) => setTutorExpiry(event.target.value)} />
+                    </label>
+                  )}
+                  <div className="button-row">
+                    <Button type="submit" disabled={busy}>Save Tutor release</Button>
+                    <Button type="button" variant="outline" onClick={() => setTutorStudent(null)}>Cancel</Button>
+                  </div>
+                </form>
+              )}
               <div className="admin-table-wrap">
                 <table
                   className="admin-table"
@@ -1071,19 +1150,12 @@ export function AdminWorkspace(p: Props) {
                       <th>Name</th>
                       <th>Role / learning context</th>
                       <th>Last login</th>
+                      <th>Tutor release</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {p.data.students
-                      .filter(
-                        (item) =>
-                          !filters.q ||
-                          `${item.name} ${item.username} ${item.grade}`
-                            .toLowerCase()
-                            .includes(filters.q.toLowerCase()),
-                      )
-                      .map((item) => (
+                    {pagedStudents.map((item) => (
                         <tr key={item.id}>
                           <td>
                             <strong>{item.name}</strong>
@@ -1101,6 +1173,28 @@ export function AdminWorkspace(p: Props) {
                           </td>
                           <td>{lastLogin(item.lastLoginAt)}</td>
                           <td>
+                            {item.tutorRelease?.mode === 'standing' ? (
+                              <strong>Standing Tutor release</strong>
+                            ) : item.tutorRelease?.mode === 'pilot' ? (
+                              <>
+                                <strong>
+                                  {item.tutorRelease.expired
+                                    ? 'Pilot expired'
+                                    : 'Limited-time pilot'}
+                                </strong>
+                                <br />
+                                <small>
+                                  {item.tutorRelease.expired ? 'Expired' : 'Expires'}{' '}
+                                  {lastLogin(item.tutorRelease.expiresAt)}
+                                </small>
+                              </>
+                            ) : item.tutorRelease?.mode === 'none' ? (
+                              'No individual Tutor grant'
+                            ) : (
+                              'Unavailable'
+                            )}
+                          </td>
+                          <td>
                             <div className="button-row">
                               <Button
                                 variant="outline"
@@ -1108,6 +1202,9 @@ export function AdminWorkspace(p: Props) {
                                 onClick={() => edit(item)}
                               >
                                 Edit {item.name}
+                              </Button>
+                              <Button variant="outline" onClick={() => editTutorRelease(item)}>
+                                Edit Tutor release
                               </Button>
                               <Button
                                 variant="outline"
@@ -1125,15 +1222,7 @@ export function AdminWorkspace(p: Props) {
                           </td>
                         </tr>
                       ))}
-                    {parents
-                      .filter(
-                        (item) =>
-                          !filters.q ||
-                          `${item.name} ${item.username}`
-                            .toLowerCase()
-                            .includes(filters.q.toLowerCase()),
-                      )
-                      .map((item) => (
+                    {pagedParents.map((item) => (
                         <tr key={item.id}>
                           <td>
                             <strong>{item.name}</strong>
@@ -1142,6 +1231,7 @@ export function AdminWorkspace(p: Props) {
                           </td>
                           <td>Parent</td>
                           <td>{lastLogin(item.lastLoginAt)}</td>
+                          <td>—</td>
                           <td>
                             <Button
                               variant="outline"
@@ -1155,40 +1245,49 @@ export function AdminWorkspace(p: Props) {
                   </tbody>
                 </table>
               </div>
-              {!p.data.students.some((item) =>
-                `${item.name} ${item.username} ${item.grade}`
-                  .toLowerCase()
-                  .includes(filters.q.toLowerCase()),
-              ) &&
-                !parents.some((item) =>
-                  `${item.name} ${item.username}`
-                    .toLowerCase()
-                    .includes(filters.q.toLowerCase()),
-                ) && <Empty title="No accounts match this search" />}
+              <AccountTablePagination pagination={accountPagination} />
+              {accountPagination.total === 0 && <Empty title="No accounts match this search" />}
             </section>
+            <CreateOperatorAccount
+              accounts={p.data.accounts.filter((account) => account.role === 'operator')}
+              refresh={p.refresh}
+            />
             <section className="panel spaced">
               <h2>Recent account security activity</h2>
-              <p>Passwords are never included in this record.</p>
-              {!securityEvents.length && (
-                <p>No password lifecycle events yet.</p>
-              )}
-              {securityEvents.map((event, index) => (
-                <div className="spread" key={`${event.occurredAt}-${index}`}>
-                  <p>
-                    <strong>{event.action.replaceAll('.', ' ')}</strong>
-                    <br />
-                    <small>
-                      {event.actorName} ·{' '}
-                      {new Date(event.occurredAt).toLocaleString()}
-                    </small>
-                  </p>
-                  <MetadataBadge>
-                    {typeof event.details.sessionsRevoked === 'number'
-                      ? `${event.details.sessionsRevoked} sessions revoked`
-                      : 'Recorded'}
-                  </MetadataBadge>
+              <label htmlFor="security-activity-search">
+                Search account activity
+                <Input
+                  id="security-activity-search"
+                  aria-describedby="security-activity-search-help"
+                  type="search"
+                  value={securitySearch}
+                  onChange={(event) => setSecuritySearch(event.target.value)}
+                  placeholder="Search by event, account, actor or date"
+                />
+              </label>
+              <p id="security-activity-search-help">
+                Search filters the latest 100 events by activity, account, actor, date or details.
+              </p>
+              <p>Showing {securityRows.length} of {securityEvents.length} recent events.</p>
+              {securityRows.length > 0 ? (
+                <div className="admin-table-wrap">
+                  <table className="admin-table" aria-label="Recent account security activity">
+                    <thead>
+                      <tr><th>Activity</th><th>Account</th><th>Performed by</th><th>Date and time</th><th>Details</th></tr>
+                    </thead>
+                    <tbody>
+                      {securityRows.map(({ event, activity, account, occurredAt, details }, index) => (
+                        <tr key={`${event.occurredAt}-${event.targetRef}-${index}`}>
+                          <td>{activity}</td><td>{account}</td><td>{event.actorName}</td>
+                          <td>{occurredAt}</td><td>{details}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              ))}
+              ) : (
+                <p>{securityEvents.length ? 'No activity matches your search.' : 'No account activity yet.'}</p>
+              )}
             </section>
             <Dialog
               open={Boolean(resetTarget)}
@@ -1305,8 +1404,7 @@ export function AdminWorkspace(p: Props) {
                   );
                 }}
               >
-                {subjectPicker}
-                {gradeTerm}
+                {subjectPicker}{gradeTerm}
                 <Field
                   label="Blueprint name"
                   value={blueprintName}
@@ -4153,7 +4251,7 @@ export function FamilyCourses({ data }: { data: State }) {
                 : 'Never signed in'}
             </p>
             {s.needsConfiguration && (
-              <p>Admin confirmation required before term practice.</p>
+              <p>Admin confirmation required before practice.</p>
             )}
             <ul>
               {s.subjects.map((id) => (
@@ -4194,7 +4292,7 @@ export function FamilyLibrary({ data }: { data: State }) {
     <>
       <Heading title="Approved learning resources">
         Your Admin uploads and reviews textbooks and reference material. Full
-        past papers remain in the Admin library; term practice uses only
+        past papers remain in the Admin library and practice uses only
         eligible mapped questions.
       </Heading>
       <FilterToolbar

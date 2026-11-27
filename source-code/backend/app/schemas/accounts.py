@@ -2,7 +2,7 @@ import re
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{2,39}$")
@@ -12,7 +12,7 @@ class CreateAccountRequest(BaseModel):
     username: str = Field(min_length=3, max_length=40)
     name: str = Field(min_length=1, max_length=160)
     password: str = Field(min_length=12, max_length=200)
-    role: Literal["parent", "student"]
+    role: Literal["parent", "student", "operator"]
     parentId: uuid.UUID | None = None
     level: Literal["iGCSE"] | None = None
     grade: Literal["Grade 10", "Grade 11"] | None = None
@@ -58,7 +58,7 @@ class AccountResponse(BaseModel):
     publicRef: str
     username: str
     name: str
-    role: Literal["parent", "student"]
+    role: Literal["parent", "student", "operator"]
     lastLoginAt: str | None = None
 
 class AdminPasswordResetRequest(BaseModel):
@@ -78,3 +78,14 @@ class AccountSecurityEventResponse(BaseModel):
     targetRef: str
     occurredAt: str
     details: dict
+
+
+class UpdateStudentTutorReleaseRequest(BaseModel):
+    mode: Literal["none", "pilot"]
+    expiresAt: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def expiry_matches_mode(self):
+        if (self.mode == "pilot") != (self.expiresAt is not None):
+            raise ValueError("A limited-time pilot requires an expiry date and time.")
+        return self

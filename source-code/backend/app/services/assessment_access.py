@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, TutorTextPilotScope
 from app.errors import DomainError
-from app.models import Assessment, TextbookTopicContentVersion
+from app.models import Assessment, StudentTutorPilot, TextbookTopicContentVersion
 from app.schemas.assessments import AssessmentMode
+from app.services.tutor_release import effective_settings
+from app.services import student_rollout
 
 
 class TutorCapability(StrEnum):
@@ -108,6 +110,7 @@ def require_tutor_access(
     prompt_version: str | None = None,
 ) -> None:
     """Authorize a tutor capability and block all help during a live formal attempt."""
+    student_rollout.require(db, student_id, f"tutor_{capability.value}")
     if not tutor_feature_enabled(settings, capability):
         raise DomainError(
             "tutor_feature_disabled",
@@ -120,6 +123,13 @@ def require_tutor_access(
             "AKURU Tutor is unavailable while a formal assessment is active.",
             403,
         )
+    override = db.get(StudentTutorPilot, student_id)
+    if override is not None:
+        if (override.expires_at is None or override.expires_at <= datetime.now(timezone.utc)
+                or capability == TutorCapability.VOICE):
+            raise DomainError("tutor_pilot_restricted",
+                              "This student does not have an active Tutor grant for this tool.", 403)
+        settings = effective_settings(settings, student_id, override)
     release_workflow = workflow or f"tutor_{capability.value}"
     if settings.tutor_text_pilot:
         # While this controlled pilot is configured it is the entire audience,
@@ -146,12 +156,17 @@ def require_tutor_access(
 def tutor_capabilities(db: Session, settings: Settings, student_id: uuid.UUID) -> dict:
     formal = active_formal_assessment(db, student_id)
     pilot_blocked = bool(settings.tutor_text_pilot and not tutor_pilot_allowed(settings, student_id, "tutor_text"))
+    override = db.get(StudentTutorPilot, student_id)
+    if override is not None:
+        effective = effective_settings(settings, student_id, override)
+        pilot_blocked = (override.expires_at is None or override.expires_at <= datetime.now(timezone.utc)
+                         or bool(effective.tutor_text_pilot and not tutor_pilot_allowed(effective, student_id, "tutor_text")))
     blocked = formal is not None or pilot_blocked
     reason = "formal_assessment_active" if formal else "tutor_pilot_restricted" if pilot_blocked else None
     return {
-        "textEnabled": settings.tutor_text_enabled and not blocked,
-        "voiceEnabled": settings.tutor_voice_enabled and not blocked and settings.tutor_text_pilot is None,
-        "toolsEnabled": settings.tutor_tools_enabled and not blocked,
+        "textEnabled": settings.tutor_text_enabled and not blocked and student_rollout.allowed(db, student_id, "tutor_text"),
+        "voiceEnabled": settings.tutor_voice_enabled and not blocked and settings.tutor_text_pilot is None and override is None and student_rollout.allowed(db, student_id, "tutor_voice"),
+        "toolsEnabled": settings.tutor_tools_enabled and not blocked and student_rollout.allowed(db, student_id, "tutor_tools"),
         "blockedReason": reason,
     }
 

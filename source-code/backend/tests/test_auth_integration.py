@@ -4,6 +4,7 @@ import uuid
 from io import BytesIO
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pymupdf as fitz
@@ -1154,6 +1155,11 @@ def test_admin_reset_one_time_disclosure_session_revocation_and_known_change(aut
     assert temporary not in serialized and replacement not in serialized and final_password not in serialized
     security_events = admin_client.get("/api/v1/admin/accounts/security-events")
     assert security_events.status_code == 200
+    creation = next(event for event in security_events.json()
+                    if event["action"] == "account.created" and event["targetRef"] == str(user.id))
+    assert creation["actorName"] == "Security Test Admin"
+    assert creation["occurredAt"]
+    assert creation["details"] == {"role": user.role, "username": username}
     assert any(event["action"] == "account.password_reset" and
                event["targetRef"] == user.public_ref for event in security_events.json())
 
@@ -1745,3 +1751,205 @@ def test_student_textbook_reader_is_published_and_subject_scoped(auth_client) ->
         assert other.get(path + f"/visuals/{visual_ref}").status_code == 404
         assert other.get(path + "/visual-references/1/pages/1/image").status_code == 404
         assert other.get(path + "/visual-references/1/pages/1/thumbnail").status_code == 404
+
+
+@pytest.mark.integration
+def test_coin_wallet_and_operator_visibility(auth_client):
+    from app.services import student_coins
+
+    client, username, password = auth_client
+    db = next(app.dependency_overrides[get_db]())
+    suffix = uuid.uuid4().hex[:10]
+    parent = User(username=f"parent-{suffix}", display_name="Parent", role="parent",
+                  password_hash=hash_password(password), must_change_password=False)
+    learner = User(username=f"learner-{suffix}", display_name="Learner", role="student",
+                   password_hash=hash_password(password), must_change_password=False)
+    operators = [
+        User(username=f"operator-{index}-{suffix}", display_name=f"Operator {index}",
+             role="operator", password_hash=hash_password(password), must_change_password=False)
+        for index in range(2)
+    ]
+    db.add_all([parent, learner, *operators])
+    db.flush()
+    db.add(StudentProfile(student_id=learner.id, parent_id=parent.id))
+    db.commit()
+    ref = learner.public_ref
+    learners_url = f"/api/v1/staff/learners/{ref}"
+    history = f"/api/v1/staff/ai-coins?student={ref}"
+
+    def login(who):
+        client.cookies.clear()
+        response = client.post("/api/v1/auth/login", json={"username": who, "password": password})
+        assert response.status_code == 200
+        return {"X-CSRF-Token": response.json()["csrfToken"]}
+
+    headers = login(operators[0].username)
+    assignment = {"coins": 100, "amount": "1000", "usdValue": "3.25", "requestId": str(uuid.uuid4())}
+    operator_state = client.get("/api/v1/state").json()
+    assert operator_state["subjects"] == []
+    assert operator_state["accounts"] == []
+    directory = client.get("/api/v1/staff/account-directory")
+    assert directory.status_code == 200
+    assert {parent.username, learner.username} <= {item["username"] for item in directory.json()}
+    assert {item["role"] for item in directory.json()} <= {"parent", "student"}
+    directory_learner = next(item for item in directory.json() if item["username"] == learner.username)
+    assert set(directory_learner) == {
+        "ref", "name", "username", "role", "active", "lastLoginAt", "course", "subjectCount"
+    }
+    assert directory_learner["subjectCount"] == 0
+    assert client.post(f"/api/v1/staff/learners/{operators[1].public_ref}/name",
+                       headers=headers, json={"name": "Blocked"}).status_code == 404
+    assert client.get("/api/v1/catalog").status_code == 403
+    assert client.get("/api/v1/admin/ai-coins/costs").status_code == 403
+    assert client.post(f"/api/v1/admin/learners/{ref}/premier", headers=headers,
+                       json={"premier": True}).status_code == 403
+    assert client.post("/api/v1/admin/accounts", headers=headers, json={
+        "role": "parent", "username": f"blocked-{suffix}", "name": "Blocked", "password": password,
+    }).status_code == 403
+    assert client.post(f"{learners_url}/ai-coins", json=assignment).status_code == 403
+    incomplete = {key: value for key, value in assignment.items() if key != "usdValue"}
+    assert client.post(f"{learners_url}/ai-coins", headers=headers, json=incomplete).status_code == 422
+    first = client.post(f"{learners_url}/ai-coins", headers=headers, json=assignment)
+    assert first.status_code == 200
+    assert first.json()["balance"] == 100
+    assert client.post(f"{learners_url}/ai-coins", headers=headers, json=assignment).json()["balance"] == 100
+    assert len(client.get(history).json()) == 1
+
+    headers = login(operators[1].username)
+    shared, = client.get(history).json()
+    assert shared["actor"] == operators[0].display_name
+    assert shared["coins"] == 100
+    assert {"amount", "currency", "usdValue"}.isdisjoint(shared)
+    assert client.post(f"{learners_url}/ai-coins", headers=headers, json={
+        "coins": 20, "amount": "2", "currency": "USD", "usdValue": "2", "requestId": str(uuid.uuid4()),
+    }).json()["baseline"] == 120
+    assert len(client.get(history).json()) == 2
+
+    student_coins.reserve(db, learner.id, "test-spend", "text", 2500)
+    student_coins.finish(db, learner.id, "test-spend", 1450)
+    student_coins.finish(db, learner.id, "test-spend", 1450)
+    db.commit()
+
+    db.add_all([
+        AIInvocation(actor_id=learner.id, provider="test", model="test-model", purpose="tutoring",
+            prompt_name="test", prompt_version="1", schema_name="Test", status="completed",
+            input_tokens=1000, output_tokens=450, total_tokens=1450,
+            request_metadata={"operationRef": "test-spend", "estimatedUsd": "0.02"}),
+        AIInvocation(actor_id=learner.id, provider="test", model="test-model", purpose="tutoring",
+            prompt_name="test", prompt_version="1", schema_name="Test", status="completed",
+            input_tokens=20, output_tokens=20, total_tokens=40,
+            request_metadata={"operationRef": "test-spend", "estimatedUsd": "0.01"}),
+    ])
+    db.commit()
+
+    headers = login(username)
+    assert len(client.get(history).json()) == 2
+    assert {item["usdValue"] for item in client.get(history).json()} == {"2", "3.25"}
+    account_names = {row["username"] for row in client.get("/api/v1/state").json()["accounts"] if row["role"] == "operator"}
+    assert {operator.username for operator in operators} <= account_names
+    assert client.post(f"/api/v1/admin/learners/{ref}/premier", headers=headers,
+                       json={"premier": True}).status_code == 200
+    assert client.post("/api/v1/admin/student-feature-audiences/tutor_text", headers=headers,
+                       json={"audience": "premier"}).status_code == 200
+    report = client.get(f"/api/v1/admin/ai-coins/costs?student={ref}&model=test-model").json()
+    assert report["spent"] == report["attributedCoins"] == 2
+    assert Decimal(report["usdPer100Coins"]) == Decimal("1.50")
+    assert client.post(f"{learners_url}/ai-coins", headers=headers, json={
+        "coins": 1, "amount": "5", "usdValue": "0.02", "requestId": str(uuid.uuid4()),
+    }).status_code == 200
+    login(operators[1].username)
+    assert any(item["actor"] == "Security Test Admin" and item["coins"] == 1
+               for item in client.get(history).json())
+
+    login(learner.username)
+    wallet = client.get("/api/v1/student/ai-coins").json()
+    assert wallet["balance"] == 119
+    assert wallet["features"]["tutor_text"] is True
+    assert wallet["textTokens"] == 1490
+    assert "amount" not in wallet
+    assert client.get(history).status_code == 403
+    assert client.get("/api/v1/staff/account-directory").status_code == 403
+
+    from app.models import StudentCoinWallet
+    stored = db.get(StudentCoinWallet, learner.id)
+    stored.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    db.commit()
+    assert client.get("/api/v1/student/ai-coins").json()["balance"] == 0
+    from app.errors import DomainError
+    with pytest.raises(DomainError, match="student_coins_insufficient"):
+        student_coins.reserve(db, learner.id, "expired-spend", "text", 1000)
+    db.rollback()
+    headers = login(operators[0].username)
+    refreshed = client.post(f"{learners_url}/ai-coins", headers=headers, json={
+        **assignment, "requestId": str(uuid.uuid4()),
+    }).json()
+    assert refreshed["baseline"] == refreshed["balance"] == 100
+    assert refreshed["percent"] == 100
+    headers = login(username)
+    costs = client.get(f"/api/v1/admin/ai-coins/costs?student={ref}").json()
+    assert costs["expiredUnused"] == 119
+
+
+@pytest.mark.integration
+def test_coin_wallet_serializes_concurrent_retries_and_reservations():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy import delete
+
+    from app.api.v1.student_commerce import Allocation
+    from app.errors import DomainError
+    from app.models import StudentCoinEvent
+    from app.services import student_coins
+
+    suffix = uuid.uuid4().hex
+    with Session(engine) as db:
+        parent = User(username=f"p-{suffix}", display_name="Wallet test parent", role="parent",
+                      password_hash=hash_password("test-only account"), is_active=False)
+        student = User(username=f"s-{suffix}", display_name="Wallet test student", role="student",
+                       password_hash=hash_password("test-only account"), is_active=False)
+        db.add_all([parent, student])
+        db.flush()
+        parent_id, student_id = parent.id, student.id
+        db.add(StudentProfile(student_id=student_id, parent_id=parent_id))
+        db.commit()
+
+    top_up = Allocation(requestId=uuid.uuid4(), coins=20, amount="200", usdValue="0.65")
+    start_allocation = Barrier(2, timeout=10)
+    start_reservation = Barrier(2, timeout=10)
+
+    def allocate():
+        with Session(engine) as db:
+            parent = db.get(User, parent_id)
+            student = db.get(User, student_id)
+            start_allocation.wait()
+            return student_coins.allocate(db, parent, student, top_up)["balance"]
+
+    def reserve(operation):
+        with Session(engine) as db:
+            start_reservation.wait()
+            try:
+                student_coins.reserve(db, student_id, operation, "text", 15_000)
+                db.commit()
+                return operation
+            except DomainError as exc:
+                assert exc.code == "student_coins_insufficient"
+                return None
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            allocations = [pool.submit(allocate) for _ in range(2)]
+            assert [result.result(timeout=15) for result in allocations] == [20, 20]
+            reservations = list(pool.map(reserve, ("first", "second")))
+        winning_operation, = (operation for operation in reservations if operation is not None)
+        with Session(engine) as db:
+            student_coins.finish(db, student_id, winning_operation, 14_100)
+            student_coins.finish(db, student_id, winning_operation, 14_100)
+            db.commit()
+            assert student_coins.snapshot(db, student_id)["balance"] == 5
+    finally:
+        with Session(engine) as db:
+            db.execute(delete(StudentCoinEvent).where(StudentCoinEvent.student_id == student_id))
+            db.execute(delete(User).where(User.id == student_id))
+            db.execute(delete(User).where(User.id == parent_id))
+            db.commit()

@@ -1,6 +1,6 @@
 import type { FlashcardMode } from '@/api';
 
-export type PortalRole = 'admin' | 'parent' | 'student';
+export type PortalRole = 'admin' | 'parent' | 'student' | 'operator';
 
 const roleViews: Record<PortalRole, Record<string, string>> = {
   admin: {
@@ -14,6 +14,7 @@ const roleViews: Record<PortalRole, Record<string, string>> = {
     flashcards: '/admin/flashcards',
     blueprints: '/admin/blueprints',
     'ai-accounts': '/admin/ai-accounts',
+    'ai-coins': '/admin/ai-coins',
     'tutor-presets': '/admin/tutor-presets',
     'tutor-quotas': '/admin/tutor-quotas',
     'tutor-history': '/admin/tutor-history',
@@ -24,6 +25,7 @@ const roleViews: Record<PortalRole, Record<string, string>> = {
     profile: '/admin/profile',
     security: '/admin/security',
   },
+  operator: { today: "/operator", security: "/operator/security" },
   parent: {
     today: '/parent',
     students: '/parent/students',
@@ -166,6 +168,7 @@ const titles: Record<string, string> = {
   flashcards: 'Flashcards',
   blueprints: 'Mock blueprints',
   'ai-accounts': 'OpenAI accounts',
+  'ai-coins': 'AI Coins',
   'tutor-presets': 'Tutor presets',
   'tutor-quotas': 'Tutor allowances',
   'tutor-history': 'Tutor history',

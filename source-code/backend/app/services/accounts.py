@@ -59,6 +59,8 @@ def _validate_subjects(db: Session, subject_ids: set[str]) -> None:
 
 
 def create_account(db: Session, principal: Principal, payload: CreateAccountRequest) -> AccountResponse:
+    if payload.role == "operator" and principal.user.role != "admin":
+        raise DomainError("forbidden", "Only Admins can create Operator accounts.", 403)
     progression = parse_progression(payload)
     users = UserRepository(db)
     if users.username_exists(payload.username):
@@ -152,7 +154,7 @@ def reset_password(db: Session, principal: Principal, account_ref: str,
 
 
 def security_events(db: Session) -> list[dict]:
-    actions = ("account.password_reset", "account.password_changed",
+    actions = ("account.created", "account.password_reset", "account.password_changed",
                "account.temporary_password_replaced", "account.password_change_rejected",
                "account.password_reset_rate_limited")
     rows = db.execute(select(AuditEvent, User.display_name).join(

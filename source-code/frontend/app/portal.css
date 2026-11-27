@@ -19,6 +19,8 @@
 }
 .ak-sidebar {
   position: sticky;
+  z-index: 30;
+  width: 244px;
   top: 0;
   height: 100dvh;
   display: flex;
@@ -26,6 +28,53 @@
   background: #fff;
   border-right: 1px solid var(--ak-line);
   overflow-y: auto;
+  overflow-x: hidden;
+}
+.ak-sidebar-content {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 244px;
+  min-height: 100%;
+}
+/* Keep rows mounted at their full height so hovering never moves an icon. */
+.ak-shell[data-collapsed='true'] .ak-sidebar {
+  width: 76px;
+}
+.ak-sidebar[data-expanded='false']:not(
+    :has(.ak-navigation :focus-visible, .ak-nav-search :focus-visible)
+  )
+  .ak-sidebar-label,
+.ak-sidebar[data-expanded='false']:not(
+    :has(.ak-navigation :focus-visible, .ak-nav-search :focus-visible)
+  )
+  .ak-nav-group
+  > p,
+.ak-sidebar[data-expanded='false']:not(
+    :has(.ak-navigation :focus-visible, .ak-nav-search :focus-visible)
+  )
+  .ak-nav-search
+  input,
+.ak-sidebar[data-expanded='false']:not(
+    :has(.ak-navigation :focus-visible, .ak-nav-search :focus-visible)
+  )
+  .ak-badge-count {
+  opacity: 0;
+}
+.ak-shell[data-collapsed='true'] .ak-workspace {
+  border-color: transparent;
+  box-shadow: none;
+}
+@media (min-width: 851px) {
+  .ak-shell[data-collapsed='true'] .ak-sidebar[data-expanded='true'],
+  .ak-shell[data-collapsed='true']
+    .ak-sidebar:has(
+      .ak-navigation :focus-visible,
+      .ak-nav-search :focus-visible
+    ) {
+    width: 244px;
+    box-shadow: 12px 0 24px #2433491a;
+  }
 }
 .ak-brand {
   display: flex;
@@ -167,6 +216,9 @@
   border-top: 1px solid var(--ak-line);
 }
 .ak-sidebar-bottom button {
+  width: 100%;
+  justify-content: flex-start;
+  padding-inline: 12px;
   font-size: 12px;
   color: #526078;
 }
@@ -1390,4 +1442,137 @@
   .ak-shell[data-density='compact'] .ak-nav-group a {
     min-height: 44px;
   }
+}
+
+.coin-indicator { position: relative; }
+.coin-indicator summary { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.coin-ring { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; }
+.coin-ring > span { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; background: white; color: #172236; border-radius: 50%; font-size: .7rem; }
+.coin-indicator-detail { display: none; position: absolute; z-index: 5; inset-inline-end: 0; width: max-content; padding: .75rem; border: 1px solid #cad3df; border-radius: .5rem; background: white; color: #172236; }
+.coin-indicator[open] .coin-indicator-detail, .coin-indicator:hover .coin-indicator-detail, .coin-indicator:focus-within .coin-indicator-detail { display: grid; gap: .25rem; }
+.coin-workspace { display: grid; gap: 1rem; margin-block-end: 1rem; }
+.coin-workspace-compact { gap: .5rem; }
+.coin-workspace-compact > h2,
+.coin-workspace-compact > label,
+.coin-student-picker > label { margin: 0; }
+.coin-student-picker { display: grid; gap: .25rem; }
+.coin-workspace form { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; border: 1px solid #cad3df; padding: 1rem; border-radius: .5rem; }
+.coin-workspace form h3 { flex-basis: 100%; }
+.coin-workspace label { display: grid; gap: .25rem; }
+.coin-workspace input, .coin-workspace select, .coin-workspace button { padding: .5rem; border: 1px solid #8996ab; border-radius: .35rem; }
+.coin-table-scroll { overflow-x: auto; }
+.coin-table-scroll th, .coin-table-scroll td { padding: .5rem; text-align: start; white-space: nowrap; }
+
+.coin-workspace :is(.operator-account-form, .coin-allocation-form, .family-account-form, .family-name-form) {
+  display: grid;
+  align-items: end;
+}
+
+.coin-workspace .operator-account-form {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+}
+
+.coin-workspace :is(.coin-allocation-form, .family-account-form) {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+}
+
+.coin-workspace .family-account-form-student {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.coin-workspace .family-name-form {
+  grid-template-columns: minmax(0, 22rem) auto;
+  justify-content: start;
+}
+
+.coin-workspace :is(.operator-account-form, .coin-allocation-form, .family-account-form, .family-name-form) label {
+  margin: 0;
+}
+
+:is(.operator-account-form, .coin-allocation-form, .family-account-form, .family-name-form)
+  :is(input, select:not([multiple]), button) {
+  box-sizing: border-box;
+  height: 44px;
+  margin: 0;
+  font: inherit;
+}
+
+:is(.operator-account-form, .coin-allocation-form, .family-account-form, .family-name-form) :is(input, select) {
+  min-width: 0;
+  width: 100%;
+}
+
+:is(.coin-allocation-form, .family-account-form) h3,
+.family-account-form-student > button {
+  grid-column: 1 / -1;
+}
+
+.family-account-form-student > button {
+  justify-self: end;
+}
+
+.family-reset-button {
+  justify-self: start;
+}
+
+@media (max-width: 1100px) {
+  .coin-workspace :is(.coin-allocation-form, .family-account-form) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :is(.coin-allocation-form, .family-account-form) > button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 950px) {
+  .coin-workspace .operator-account-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .operator-account-form > button {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 520px) {
+  .coin-workspace :is(.coin-allocation-form, .family-account-form, .family-name-form) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .family-name-form > button {
+    justify-self: start;
+  }
+}
+
+.table-pagination,
+.table-pagination-actions,
+.table-pagination > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+
+.table-pagination {
+  margin-block-start: .75rem;
+}
+
+.table-pagination > label,
+.table-pagination select,
+.table-pagination button {
+  margin: 0;
+}
+
+.table-pagination :is(select, button) {
+  min-height: 36px;
+}
+
+.table-pagination-actions {
+  margin-inline-start: auto;
+}
+
+.table-pagination :is(output, span) {
+  white-space: nowrap;
 }

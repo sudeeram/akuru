@@ -29,5 +29,6 @@ api_router.include_router(student_avatar.router)
 
 api_router.include_router(community.router)
 
-from app.api.v1 import developer_reviews
+from app.api.v1 import developer_reviews, student_commerce
 api_router.include_router(developer_reviews.router)
+api_router.include_router(student_commerce.router)

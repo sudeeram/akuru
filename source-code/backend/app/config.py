@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 from functools import lru_cache
 from typing import Literal
@@ -108,6 +109,8 @@ class Settings(BaseSettings):
     ai_max_image_bytes: int = Field(default=20 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
     ai_max_output_tokens: int = Field(default=4_000, ge=100, le=32_000)
     evidence_ai_max_output_tokens: int = Field(default=8_000, ge=1_000, le=16_000)
+    student_coins_enforced: bool = False
+    ai_usd_rates: dict[str, tuple[float, float]] = Field(default_factory=dict)
     tutor_text_pilot: TutorTextPilot | None = None
     tutor_supplementary_enabled: bool = False
     past_paper_auto_release_enabled: bool = True
@@ -132,6 +135,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_ai_provider(self) -> "Settings":
+        if any(not math.isfinite(rate) or rate < 0 for rates in self.ai_usd_rates.values() for rate in rates):
+            raise ValueError("AKURU_AI_USD_RATES must contain finite, non-negative rates")
         if self.ai_provider not in {"disabled", "fake", "openai"}:
             raise ValueError("AKURU_AI_PROVIDER must be disabled, fake, or openai")
         if self.ai_provider == "openai" and (not self.openai_api_key or not self.openai_model):

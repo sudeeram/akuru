@@ -26,7 +26,8 @@ def settings(**changes):
 def db():
     result = Mock()
     result.scalar.return_value = None
-    result.get.return_value = SimpleNamespace(topic_id=TOPIC, status="published")
+    result.get.side_effect = lambda model, key: (SimpleNamespace(topic_id=TOPIC, status="published")
+        if model.__name__ == "TextbookTopicContentVersion" else None)
     return result
 
 
@@ -67,7 +68,8 @@ def test_pilot_requires_traceable_evidence_and_timezone():
 
 
 def test_changed_topic_content_closes_pilot_until_revalidated():
-    changed = db(); changed.get.return_value = SimpleNamespace(topic_id=TOPIC, status="superseded")
+    changed = db(); changed.get.side_effect = lambda model, key: (SimpleNamespace(topic_id=TOPIC, status="superseded")
+        if model.__name__ == "TextbookTopicContentVersion" else None)
     with pytest.raises(DomainError) as error:
         require_tutor_access(changed, settings(), STUDENT, TutorCapability.TEXT, "chemistry", topic_id=TOPIC)
     assert error.value.code == "tutor_pilot_content_changed"
@@ -94,7 +96,7 @@ def test_additional_scopes_are_exact_and_preserve_original_chemistry_grant():
     s = settings(additional_scopes=[scope])
     database = db()
     database.get.side_effect = lambda model, key: SimpleNamespace(
-        topic_id=biology if key == version else TOPIC, status="published")
+        topic_id=biology if key == version else TOPIC, status="published") if model.__name__ == "TextbookTopicContentVersion" else None
     require_tutor_access(database, s, other, TutorCapability.TEXT, "biology", topic_id=biology)
     assert database.get.call_args.args[1] == version
     require_tutor_access(database, s, STUDENT, TutorCapability.TEXT, "chemistry", topic_id=TOPIC)
@@ -120,7 +122,8 @@ def test_additional_scope_expiry_content_change_and_formal_assessment_fail_close
                    topic_content_version_id=version, evidence_sha256="b" * 64)]
     for status in ("superseded", "missing"):
         database = db()
-        database.get.return_value = None if status == "missing" else SimpleNamespace(topic_id=biology, status=status)
+        database.get.side_effect = lambda model, key: (SimpleNamespace(topic_id=biology, status=status)
+            if status != "missing" and model.__name__ == "TextbookTopicContentVersion" else None)
         with pytest.raises(DomainError) as caught:
             require_tutor_access(database, settings(additional_scopes=scopes), other,
                                  TutorCapability.TEXT, "biology", topic_id=biology)
@@ -153,7 +156,7 @@ def test_options_only_show_covered_explicit_scopes_for_the_current_student(monke
     database = db()
     database.scalars.return_value.all.return_value = [SimpleNamespace(id="biology", name="Biology"),
                                                        SimpleNamespace(id="chemistry", name="Chemistry")]
-    database.get.side_effect = lambda model, key: SimpleNamespace(public_ref="bio" if key == biology else "chem")
+    database.get.side_effect = lambda model, key: SimpleNamespace(public_ref="bio" if key == biology else "chem") if model.__name__ == "TextbookTopic" else None
     from app.schemas.curriculum_plans import PlanTopicResponse
     def coverage(db, student, subject):
         refs = ["bio", "not-released"] if subject == "biology" else ["chem"]

@@ -5,7 +5,9 @@ import time
 from sqlalchemy.orm import Session
 
 from app.ai.base import AIProvider, AIProviderError, AIRequest, AIResult
+from app.config import get_settings
 from app.models import AIInvocation
+from app.services import student_coins
 
 
 class AIService:
@@ -44,6 +46,11 @@ class AIService:
         invocation.latency_ms = result.latency_ms
         invocation.input_tokens = result.usage.input_tokens
         invocation.output_tokens = result.usage.output_tokens
+        settings = get_settings()
+        estimated_cost = student_coins.estimate(settings, result.model, invocation.input_tokens, invocation.output_tokens)
+        if estimated_cost is not None:
+            invocation.request_metadata = {**invocation.request_metadata, "estimatedUsd": estimated_cost,
+                "usdRatesPerMillion": settings.ai_usd_rates[result.model]}
         invocation.total_tokens = result.usage.total_tokens
         invocation.attempt_count = result.attempt_count
         invocation.completed_at = datetime.now(timezone.utc)

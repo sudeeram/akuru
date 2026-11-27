@@ -1,6 +1,7 @@
 import hashlib
 import json
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -10,12 +11,12 @@ from app.ai.prompts import get_prompt
 from app.ai.router import AIAccountRouter
 from app.config import Settings
 from app.errors import DomainError
-from app.models import (Assessment, AssessmentAnswer, AssessmentQuestion, AssessmentResult, AssessmentWorkingFile,
+from app.models import (AIInvocation, Assessment, AssessmentAnswer, AssessmentQuestion, AssessmentResult, AssessmentWorkingFile,
     Document, DocumentBlock, DocumentPage, RetrievalChunk, Textbook, TextbookGroup, TextbookTopic,
     TextbookTopicContentVersion, User)
 from app.schemas.assessments import AssessmentPassOne, AssessmentPassTwo
 from app.services import subject_marking, marking_rules
-from app.services import evaluations, mastery, usage_limits, weaknesses
+from app.services import evaluations, mastery, student_coins, usage_limits, weaknesses
 
 
 SCHEMA_VERSION = "assessment-result-v1"
@@ -98,10 +99,49 @@ def _task(question: AssessmentQuestion, answer: AssessmentAnswer | None, points:
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
 
 
-def _generate(db: Session, settings: Settings, request: AIRequest) -> AIResult:
+def _generate(db: Session, settings: Settings, request: AIRequest, *, operation_id=None) -> AIResult:
     # Provider routing commits usage/health independently; keep assessment locks intact.
     with Session(bind=db.get_bind()) as provider_db:
-        return AIAccountRouter(provider_db, settings).generate(request)
+        return AIAccountRouter(provider_db, settings).generate(request, operation_id=operation_id)
+
+
+def _metered_generation(db, settings, request, student_id):
+    operation_id = uuid.uuid4()
+    operation = f"assessment_operation_{operation_id.hex}"
+    reserve_tokens = len(request.instructions.encode()) + len(request.task.encode()) + settings.ai_max_output_tokens
+    # Provider activity survives a failed grading transaction.
+    with Session(bind=db.get_bind()) as ledger_db:
+        if settings.student_coins_enforced:
+            student_coins.reserve(ledger_db, student_id, operation, "text", reserve_tokens, feature="assessment")
+        invocation = AIInvocation(actor_id=student_id, provider="account-router", model="ordered-account",
+            purpose="assessment", prompt_name=request.prompt_name, prompt_version=request.prompt_version,
+            schema_name=request.output_type.__name__, status="processing",
+            request_metadata={"operationRef": operation, "providerOperationId": str(operation_id)})
+        ledger_db.add(invocation)
+        ledger_db.commit()
+        try:
+            result = _generate(db, settings, request, operation_id=operation_id)
+        except Exception as exc:
+            if settings.student_coins_enforced:
+                student_coins.finish(ledger_db, student_id, operation)
+            invocation.status = "failed"
+            invocation.error_code = getattr(exc, "code", "assessment_generation_failed")
+            invocation.completed_at = datetime.now(timezone.utc)
+            ledger_db.commit()
+            raise
+        invocation.status = "completed"
+        invocation.provider, invocation.model = result.provider, result.model
+        invocation.response_id, invocation.latency_ms = result.response_id, result.latency_ms
+        invocation.input_tokens, invocation.output_tokens = result.usage.input_tokens, result.usage.output_tokens
+        invocation.total_tokens, invocation.attempt_count = result.usage.total_tokens, result.attempt_count
+        invocation.request_metadata = {**invocation.request_metadata,
+            "estimatedUsd": student_coins.estimate(settings, result.model, invocation.input_tokens, invocation.output_tokens),
+            "usdRatesPerMillion": settings.ai_usd_rates.get(result.model)}
+        invocation.completed_at = datetime.now(timezone.utc)
+        if settings.student_coins_enforced:
+            student_coins.finish(ledger_db, student_id, operation, result.usage.total_tokens)
+        ledger_db.commit()
+        return result
 
 
 def _validate(decisions, points: list[dict], question_marks: int, rules=None, answer_text=None) -> int:
@@ -221,7 +261,11 @@ def mark_text_answer(db, settings, question, answer, points, sources, selected_p
 
 
 def evaluate(db: Session, settings: Settings, assessment: Assessment, request_key: str, *, generator=None) -> None:
-    generate = generator or _generate
+    def generate(mark_db, mark_settings, request):
+        if generator is not None:
+            return generator(mark_db, mark_settings, request)
+        return _metered_generation(mark_db, mark_settings, request, assessment.student_id)
+
     assessment = db.scalar(select(Assessment).where(Assessment.id == assessment.id).with_for_update())
     if assessment.status not in {"submitted", "expired"} or not assessment.submitted_at:
         raise DomainError("assessment_submission_required", "Submit the assessment before AKURU marks it.", 409)

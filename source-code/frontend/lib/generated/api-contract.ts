@@ -3,9 +3,10 @@
 export interface Schemas {
   "AIAccountResponse": { "name": string; "credentialAlias": string; "priority": number; "model": string; "enabled": boolean; "credentialConfigured": boolean; "healthStatus": string; "cooldownUntil"?: string | null; "lastErrorCode"?: string | null; "lastSuccessAt"?: string | null; "lastFailureAt"?: string | null; };
   "AIAccountWriteRequest": { "name": string; "credentialAlias": string; "priority": number; "model": string; "enabled"?: boolean; };
-  "AccountResponse": { "id": string; "publicRef": string; "username": string; "name": string; "role": "parent" | "student"; "lastLoginAt"?: string | null; };
+  "AccountName": { "name": string; };
+  "AccountResponse": { "id": string; "publicRef": string; "username": string; "name": string; "role": "parent" | "student" | "operator"; "lastLoginAt"?: string | null; };
   "AccountSecurityEventResponse": { "action": string; "actorName": string; "targetRef": string; "occurredAt": string; "details": { [key: string]: unknown; }; };
-  "AccountSummaryResponse": { "id": string; "username": string; "name": string; "role": "parent" | "student"; "publicRef": string; "lastLoginAt"?: string | null; };
+  "AccountSummaryResponse": { "id": string; "username": string; "name": string; "role": "parent" | "student" | "operator"; "publicRef": string; "lastLoginAt"?: string | null; };
   "AccuracyEstimate": { "confidencePolicy"?: "legacy" | "extraction-v1"; "issues"?: Array<Schemas["SourceIssue"]>; "percent": number; "reasons": Array<string>; "sourceChecks": Array<Schemas["SourceAccuracy"]>; };
   "AccuracyJobBatch": { "questions": Array<Schemas["AccuracyJobRequest"]>; };
   "AccuracyJobRequest": { "workflowPolicy"?: "final-source-accuracy-v2" | null; "requestId": string; "number": string; "expectedRevision": number; "expectedContentHash": string; "expectedAnalysisVersion": number; };
@@ -13,6 +14,7 @@ export interface Schemas {
   "AdminPasswordResetResponse": { "accountRef": string; "username": string; "temporaryPassword": string; "sessionsRevoked": number; "mustChangePassword"?: true; };
   "AdminQuotaListResponse": { "quotas": Array<Schemas["StudentQuotaResponse"]>; };
   "AdminQuotaUpdate": { "periodDays": number; "requestAllowance": number; "textTokenAllowance": number; "voiceMinuteAllowance": number; "enabled"?: boolean; "reason": string; };
+  "Allocation": { "requestId": string; "coins": number; "amount": number | string; "currency"?: string; "usdValue": number | string; };
   "AnalysisProvenance": { "role": "paper" | "scheme" | "report"; "method": "native_pdf" | "ocr" | "deterministic" | "codex_assisted" | "openai_api" | "manual" | "unknown"; "provider"?: string | null; "modelId"?: string | null; "modelName"?: string | null; "modelIdentitySource"?: "provider_response" | "operator_recorded" | "not_recorded"; "responseId"?: string | null; "guidelineId"?: string | null; "guidelineVersion"?: string | null; "promptVersion"?: string | null; "processedAt"?: string | null; "notes"?: string; };
   "AnswerMatcher": { "pointId": string; "kind": "numeric" | "choice" | "set"; "answerKey"?: string; "values"?: Array<Schemas["NumericAnswer"]>; "requiredMembers"?: Array<Array<string>>; "extraMembers"?: Array<string>; "accepted"?: Array<string>; "rejected"?: Array<string>; "incorrectValues"?: Array<string>; "methods"?: Array<Schemas["MethodStep"]>; "units"?: Array<string>; "allowMissingUnit"?: boolean; };
   "AnswerSave": { "questionId": string; "answer"?: string; "fileId"?: string | null; "idempotencyKey": string; };
@@ -35,6 +37,7 @@ export interface Schemas {
   "BlueprintResponse": { "name": string; "subjectId": string; "grade": 10 | 11; "term": 1 | 2 | 3; "mode"?: "mock"; "targetMarks": number; "durationMinutes": number; "questionCount": number; "skills"?: Array<string>; "difficultyProfile"?: { [key: string]: number; }; "id": string; "status": string; };
   "Case": { "answer": string; "expectedMarks"?: number | null; "expectedPoints"?: Array<string>; "requiresReview"?: boolean; "holdout"?: boolean; };
   "CatalogResponse": { "courses": Array<Schemas["CourseResponse"]>; "subjects": Array<Schemas["SubjectResponse"]>; };
+  "Category": { "premier": boolean; };
   "ChangePasswordRequest": { "newPassword": string; };
   "ClottingFacts": { "kind": "clotting_temperature"; "optimumC": 37; "minimumC": 30; "maximumC": 42; "quantity": "time_to_clot"; };
   "CodominantCrossFacts": { "kind": "roan_cross"; "parents": "roan_x_roan"; "target": "male_roan"; };
@@ -63,7 +66,7 @@ export interface Schemas {
   "CorpusReview": { "decision": "approved" | "retired"; };
   "CourseResponse": { "id": string; "name": string; "phase1Active": boolean; };
   "CoverageDiagnosticResponse": { "status": string; "message": string; "planVersion"?: number | null; "currentGrade"?: number | null; "currentTerm"?: number | null; "coveredTopics"?: Array<Schemas["PlanTopicResponse"]>; "missingPeriods"?: Array<string>; };
-  "CreateAccountRequest": { "username": string; "name": string; "password": string; "role": "parent" | "student"; "parentId"?: string | null; "level"?: "iGCSE" | null; "grade"?: "Grade 10" | "Grade 11" | null; "term"?: "Term1" | "Term2" | "Term3" | null; "progression"?: Array<string>; "subjects"?: Array<string>; };
+  "CreateAccountRequest": { "username": string; "name": string; "password": string; "role": "parent" | "student" | "operator"; "parentId"?: string | null; "level"?: "iGCSE" | null; "grade"?: "Grade 10" | "Grade 11" | null; "term"?: "Term1" | "Term2" | "Term3" | null; "progression"?: Array<string>; "subjects"?: Array<string>; };
   "CreateReviewCrop": { "source"?: "paper" | "scheme"; "page": number; "kind": "diagram" | "table"; "x0": number; "y0": number; "x1": number; "y1": number; "altText": string; };
   "CurriculumAssessment": { "coverage": "supported" | "partial_or_uncertain" | "outside_current_coverage"; "percent": number; "reason": string; "policy": string; "evidence"?: Array<Schemas["CurriculumEvidence"]>; "accepted": boolean; "conflict": boolean; "mappingHash": string; };
   "CurriculumEvidence": { "chunkId": string; "topicRef": string; "title": string; "publicationId": string; "publicationVersion": number; "documentVersionId": string; "page": number; "contentHash": string; };
@@ -97,6 +100,7 @@ export interface Schemas {
   "ExtractionConfidence": { "percent": number; "methodVersion": string; "reasons"?: Array<string>; };
   "ExtractionPageResponse": { "id": string; "pageNumber": number; "widthPoints": number; "heightPoints": number; "renderAssetId": string; "originalRenderAssetId"?: string | null; "printedPageLabel"?: string | null; "method": string; "confidence": number; "needsReview": boolean; "metadata"?: { [key: string]: unknown; }; "blocks"?: Array<Schemas["ExtractionBlockResponse"]>; };
   "ExtractionPageUpdateRequest": { "printedPageLabel"?: string | null; };
+  "FeatureAudience": { "audience": "off" | "premier" | "all"; };
   "FinalDocumentBlockResponse": { "id": string; "pageId": string; "pageNumber": number; "printedPageLabel"?: string | null; "sequenceNumber": number; "kind": string; "text": string; "latex"?: string | null; "confidence": number; "needsReview": boolean; "rawText": string; "sourceAssetId"?: string | null; "metadata"?: { [key: string]: unknown; }; };
   "FinalDocumentConfirmRequest": { "confirmComplete": boolean; };
   "FinalDocumentPageResponse": { "id": string; "pageNumber": number; "printedPageLabel"?: string | null; "renderAssetId": string; "blocks"?: Array<Schemas["FinalDocumentBlockResponse"]>; };
@@ -260,7 +264,7 @@ export interface Schemas {
   "StudentAvatarConfig": { "version": 1; "base": string; "face": string; "skin": string; "hair": string; "hairColor": string; "eyes": string; "eyeColor": string; "brows": string; "mouth": string; "outfit": string; "clothesColor": string; "glasses": string; "background": string; };
   "StudentAvatarResponse": { "avatar": Schemas["StudentAvatarConfig"] | null; };
   "StudentQuotaResponse": { "studentRef": string; "studentName": string; "enabled": boolean; "state": "available" | "warning" | "exhausted" | "disabled" | "renewed"; "periodDays": number; "periodStartsAt": string; "renewsAt": string; "requests": Schemas["QuotaAmount"]; "textTokens": Schemas["QuotaAmount"]; "voiceMinutes": Schemas["QuotaAmount"]; "fallbackMessage": string; };
-  "StudentResponse": { "avatar"?: Schemas["StudentAvatarConfig"] | null; "id": string; "username": string; "name": string; "initial": string; "parentId": string; "level": string; "grade": string; "term": string; "progression": Array<Schemas["ProgressionResponse"]>; "subjects": Array<string>; "courses": { [key: string]: Schemas["SubjectCourseResponse"]; }; "needsConfiguration": boolean; "accountRef": string; "lastLoginAt"?: string | null; };
+  "StudentResponse": { "avatar"?: Schemas["StudentAvatarConfig"] | null; "id": string; "username": string; "name": string; "initial": string; "parentId": string; "level": string; "grade": string; "term": string; "progression": Array<Schemas["ProgressionResponse"]>; "subjects": Array<string>; "courses": { [key: string]: Schemas["SubjectCourseResponse"]; }; "needsConfiguration": boolean; "accountRef": string; "lastLoginAt"?: string | null; "tutorRelease"?: Schemas["StudentTutorReleaseResponse"] | null; };
   "StudentTextbook": { "textbookRef": string; "subjectId": string; "title": string; "edition": string; "publisher": string; "groupLabel": string; "structureVersion": number; "structurePublishedAt": string; "groups": Array<Schemas["StudentTextbookGroup"]>; };
   "StudentTextbookGroup": { "code": string; "title": string; "topics": Array<Schemas["StudentTextbookTopic"]>; };
   "StudentTextbookList": { "textbooks": Array<Schemas["StudentTextbook"]>; };
@@ -271,6 +275,7 @@ export interface Schemas {
   "StudentTextbookTopic": { "topicRef": string; "code": string; "title": string; "pageCount": number; "contentVersion": number; "publishedAt": string; };
   "StudentTextbookTopicContent": { "textbookRef": string; "textbookTitle": string; "subjectId": string; "groupCode": string; "groupTitle": string; "topicRef": string; "topicCode": string; "topicTitle": string; "contentVersion": number; "publishedAt": string; "pages": Array<Schemas["StudentTextbookPage"]>; "visualReferences": Array<Schemas["StudentTextbookReference"]>; "additionalVisuals": Array<Schemas["StudentTextbookVisual"]>; };
   "StudentTextbookVisual": { "assetRef": string; "caption": string; "altText": string; "contentUrl": string; };
+  "StudentTutorReleaseResponse": { "mode": "none" | "pilot" | "standing"; "expiresAt"?: string | null; "expired"?: boolean; };
   "StudyPlanResponse": { "id": string; "studentId": string; "version": number; "updatedAt": string; "generationReason": string; "items": Array<Schemas["PlanItemResponse"]>; };
   "SubjectCourseResponse": { "level": string; "syllabus": string; };
   "SubjectPresentationResponse": { "id": string; "name": string; "symbol": string; "color": string; "topic": string; "topics": Array<string>; "course": string; };
@@ -356,7 +361,8 @@ export interface Schemas {
   "UiFeaturesResponse": { "allowed": true; "user": Schemas["UiFeaturesUserResponse"]; };
   "UiFeaturesUserResponse": { "name": string; "role": "admin"; };
   "UpdateStudentRequest": { "id": string; "name": string; "parentId": string; "level": "iGCSE"; "grade": "Grade 10" | "Grade 11"; "term": "Term1" | "Term2" | "Term3"; "progression": Array<string>; "subjects": Array<string>; };
-  "UserResponse": { "id": string; "username": string; "name": string; "role": "admin" | "parent" | "student"; "mustChangePassword": boolean; };
+  "UpdateStudentTutorReleaseRequest": { "mode": "none" | "pilot"; "expiresAt"?: string | null; };
+  "UserResponse": { "id": string; "username": string; "name": string; "role": "admin" | "parent" | "student" | "operator"; "mustChangePassword": boolean; };
   "ValidateScoring": { "requestId": string; "partLabel": string; "expectedRevision": number; "confirmReviewed": boolean; "samples": Array<Schemas["Sample"]>; };
   "VisualDecision": { "assetId": string; "expectedSha256": string; "sourceRole"?: "paper" | "scheme"; "partLabel"?: string | null; "decision": "approve" | "reject"; "caption"?: string; "altText": string; };
   "VolumeTimeFacts": { "kind": "volume_time"; "xLabel": string; "yLabel": string; };
@@ -371,13 +377,16 @@ export interface ApiOperations {
   "POST /api/v1/admin/accounts": { request: Schemas["CreateAccountRequest"]; response: Schemas["AccountResponse"] };
   "GET /api/v1/admin/accounts/security-events": { request: unknown; response: Array<Schemas["AccountSecurityEventResponse"]> };
   "POST /api/v1/admin/accounts/{account_ref}/reset-password": { request: Schemas["AdminPasswordResetRequest"]; response: Schemas["AdminPasswordResetResponse"] };
+  "POST /api/v1/admin/accounts/{account_ref}/tutor-release": { request: Schemas["UpdateStudentTutorReleaseRequest"]; response: Schemas["StudentTutorReleaseResponse"] };
   "GET /api/v1/admin/ai-accounts": { request: unknown; response: Array<Schemas["AIAccountResponse"]> };
   "POST /api/v1/admin/ai-accounts": { request: Schemas["AIAccountWriteRequest"]; response: Schemas["AIAccountResponse"] };
   "POST /api/v1/admin/ai-accounts/{credential_alias}": { request: Schemas["AIAccountWriteRequest"]; response: Schemas["AIAccountResponse"] };
+  "GET /api/v1/admin/ai-coins/costs": { request: unknown; response: unknown };
   "GET /api/v1/admin/curriculum-plans/{subject_id}": { request: unknown; response: Schemas["CurriculumPlanResponse"] };
   "POST /api/v1/admin/curriculum-plans/{subject_id}": { request: Schemas["SavePlanRequest"]; response: Schemas["CurriculumPlanResponse"] };
   "POST /api/v1/admin/curriculum-plans/{subject_id}/draft": { request: unknown; response: Schemas["CurriculumPlanResponse"] };
   "POST /api/v1/admin/curriculum-plans/{subject_id}/publish": { request: Schemas["PublishPlanRequest"]; response: Schemas["CurriculumPlanResponse"] };
+  "POST /api/v1/admin/learners/{ref}/premier": { request: Schemas["Category"]; response: unknown };
   "GET /api/v1/admin/official-paper-reviews/workflow": { request: unknown; response: Schemas["WorkflowResponse"] };
   "GET /api/v1/admin/official-paper-reviews/{paper_id}": { request: unknown; response: Schemas["PaperReviewResponse"] };
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/accuracy-jobs": { request: unknown; response: unknown };
@@ -434,6 +443,8 @@ export interface ApiOperations {
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/visual-crops": { request: unknown; response: Array<Schemas["ReviewCropResponse"]> };
   "POST /api/v1/admin/official-paper-reviews/{paper_id}/visual-crops": { request: Schemas["CreateReviewCrop"]; response: Schemas["ReviewCropResponse"] };
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/worked-answer-capabilities": { request: unknown; response: unknown };
+  "GET /api/v1/admin/student-feature-audiences": { request: unknown; response: unknown };
+  "POST /api/v1/admin/student-feature-audiences/{feature}": { request: Schemas["FeatureAudience"]; response: unknown };
   "POST /api/v1/admin/students": { request: Schemas["UpdateStudentRequest"]; response: Schemas["StudentResponse"] };
   "GET /api/v1/admin/students/{student_id}/coverage": { request: unknown; response: Schemas["CoverageDiagnosticResponse"] };
   "GET /api/v1/admin/students/{student_id}/question-pool": { request: unknown; response: Schemas["QuestionPoolDiagnosticResponse"] };
@@ -575,7 +586,15 @@ export interface ApiOperations {
   "POST /api/v1/retrieval/admin/reindex": { request: Schemas["ReindexRequest"]; response: Schemas["ReindexResponse"] };
   "GET /api/v1/retrieval/evidence/{chunk_id}": { request: unknown; response: Schemas["EvidenceResponse"] };
   "POST /api/v1/retrieval/search": { request: Schemas["RetrievalRequest"]; response: Schemas["RetrievalResponse"] };
+  "GET /api/v1/staff/account-directory": { request: unknown; response: unknown };
+  "POST /api/v1/staff/accounts": { request: Schemas["CreateAccountRequest"]; response: Schemas["AccountResponse"] };
+  "POST /api/v1/staff/accounts/{account_ref}/reset-password": { request: Schemas["AdminPasswordResetRequest"]; response: Schemas["AdminPasswordResetResponse"] };
+  "GET /api/v1/staff/ai-coins": { request: unknown; response: unknown };
+  "GET /api/v1/staff/learners": { request: unknown; response: unknown };
+  "POST /api/v1/staff/learners/{ref}/ai-coins": { request: Schemas["Allocation"]; response: unknown };
+  "POST /api/v1/staff/learners/{ref}/name": { request: Schemas["AccountName"]; response: unknown };
   "GET /api/v1/state": { request: unknown; response: Schemas["PortalStateResponse"] };
+  "GET /api/v1/student/ai-coins": { request: unknown; response: unknown };
   "GET /api/v1/student/avatar": { request: unknown; response: Schemas["StudentAvatarResponse"] };
   "PATCH /api/v1/student/avatar": { request: Schemas["StudentAvatarConfig"]; response: Schemas["StudentAvatarResponse"] };
   "DELETE /api/v1/student/avatar": { request: unknown; response: Schemas["StudentAvatarResponse"] };

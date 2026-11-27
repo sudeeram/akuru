@@ -20,6 +20,8 @@ from app.schemas.tutor_sessions import (
 )
 from app.security import Principal
 from app.services import curriculum_plans, tutor_history, tutor_profiles, tutor_quotas
+from app.models import StudentTutorPilot
+from app.services.tutor_release import effective_settings
 from app.services.assessment_access import TutorCapability, require_tutor_access, tutor_pilot_scopes
 
 
@@ -58,6 +60,8 @@ def _eligible_topic(db: Session, student_id: uuid.UUID, subject_id: str, topic_r
 
 
 def options(db: Session, student_id: uuid.UUID, settings: Settings | None = None) -> TutorSessionOptionsResponse:
+    if settings:
+        settings = effective_settings(settings, student_id, db.get(StudentTutorPilot, student_id))
     subjects = db.scalars(select(Subject).order_by(Subject.name)).all()
     available = []
     for subject in subjects:

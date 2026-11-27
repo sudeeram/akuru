@@ -14,6 +14,7 @@ from app.database import Base
 
 class UserRole(str, enum.Enum):
     ADMIN = "admin"
+    OPERATOR = "operator"
     PARENT = "parent"
     STUDENT = "student"
 
@@ -51,7 +52,50 @@ class User(TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
-    __table_args__ = (CheckConstraint("role IN ('admin','parent','student')", name="ck_users_role"),)
+    __table_args__ = (CheckConstraint("role IN ('admin','operator','parent','student')", name="ck_users_role"),)
+
+
+class StudentRollout(Base):
+    __tablename__ = "student_rollouts"
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="CASCADE"), primary_key=True)
+    premier: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class StudentFeatureAudience(Base):
+    __tablename__ = "student_feature_audiences"
+    feature: Mapped[str] = mapped_column(String(60), primary_key=True)
+    audience: Mapped[str] = mapped_column(String(16), nullable=False)
+    __table_args__ = (CheckConstraint("audience IN ('off','premier','all')", name="ck_student_feature_audience"),)
+
+
+class StudentCoinWallet(Base):
+    __tablename__ = "student_coin_wallets"
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="CASCADE"), primary_key=True)
+    balance: Mapped[int] = mapped_column(Integer, nullable=False)
+    baseline: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (CheckConstraint("balance BETWEEN 0 AND baseline", name="ck_student_coin_balance"),)
+
+
+class StudentCoinEvent(Base):
+    __tablename__ = "student_coin_events"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    operation: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(16))
+    coins: Mapped[int] = mapped_column(Integer)
+    detail: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint("student_id", "operation", "kind", name="uq_student_coin_event"),)
+
+
+class StudentTutorPilot(Base):
+    __tablename__ = "student_tutor_pilots"
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("student_profiles.student_id", ondelete="CASCADE"), primary_key=True)
+    # A null expiry explicitly removes the individual grant, including a configured fallback grant.
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuthSession(Base):

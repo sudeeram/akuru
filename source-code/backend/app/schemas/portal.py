@@ -16,6 +16,12 @@ class SubjectCourseResponse(BaseModel):
     syllabus: str
 
 
+class StudentTutorReleaseResponse(BaseModel):
+    mode: Literal["none", "pilot", "standing"]
+    expiresAt: str | None = None
+    expired: bool = False
+
+
 class StudentResponse(BaseModel):
     avatar: StudentAvatarConfig | None = None
     id: str
@@ -32,13 +38,14 @@ class StudentResponse(BaseModel):
     needsConfiguration: bool
     accountRef: str
     lastLoginAt: str | None = None
+    tutorRelease: StudentTutorReleaseResponse | None = None
 
 
 class AccountSummaryResponse(BaseModel):
     id: str
     username: str
     name: str
-    role: Literal["parent", "student"]
+    role: Literal["parent", "student", "operator"]
     publicRef: str
     lastLoginAt: str | None = None
 

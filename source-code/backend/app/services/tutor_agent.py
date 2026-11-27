@@ -22,6 +22,8 @@ from app.schemas.tutor_agent import (
 from app.schemas.tutor_sources import TutorCitation
 from app.security import Principal
 from app.services import tutor_context, tutor_history, tutor_quotas, tutor_recommendations, tutor_sessions, tutor_sources
+from app.models import StudentTutorPilot
+from app.services.tutor_release import effective_settings
 from app.services.assessment_access import TutorCapability, require_tutor_access, tutor_pilot_allowed
 
 
@@ -33,11 +35,13 @@ def _invoke(db: Session, settings: Settings, principal: Principal, request: AIRe
     quota_operation = f"tutor_operation_{operation_id.hex}"
     estimated_tokens = min(settings.ai_max_input_characters + settings.ai_max_output_tokens,
                            max(500, len(request.instructions) + len(request.task) + settings.ai_max_output_tokens))
-    tutor_quotas.reserve_text(db, principal.user.id, quota_operation, estimated_tokens)
+    tutor_quotas.reserve_text(db, principal.user.id, quota_operation, estimated_tokens,
+                             feature="tutor_assessment" if request.purpose == "assessment" else "tutor_text")
     invocation = AIInvocation(actor_id=principal.user.id, provider="account-router", model="ordered-account",
         purpose=request.purpose, prompt_name=request.prompt_name, prompt_version=request.prompt_version,
         schema_name=request.output_type.__name__, status="processing",
         request_metadata={"operationRef": f"tutor_operation_{operation_id.hex}", "sessionRef": request.metadata["session_ref"],
+            "providerOperationId": str(operation_id),
             "personalisationPolicy": request.metadata.get("personalisation_policy"),
             "routingPolicy": request.metadata.get("routing_policy"), "approachReason": request.metadata.get("approach_reason"),
             "profileVersionId": request.metadata.get("profile_version_id")})
@@ -62,6 +66,10 @@ def _invoke(db: Session, settings: Settings, principal: Principal, request: AIRe
     invocation.status = "completed"; invocation.provider = result.provider; invocation.model = result.model
     invocation.response_id = result.response_id; invocation.latency_ms = result.latency_ms
     invocation.input_tokens = result.usage.input_tokens; invocation.output_tokens = result.usage.output_tokens
+    from app.services import student_coins
+    invocation.request_metadata = {**invocation.request_metadata,
+        "estimatedUsd": student_coins.estimate(settings, result.model, invocation.input_tokens, invocation.output_tokens),
+        "usdRatesPerMillion": settings.ai_usd_rates.get(result.model)}
     invocation.total_tokens = result.usage.total_tokens; invocation.attempt_count = result.attempt_count
     actual_tokens = result.usage.total_tokens if result.usage.total_tokens is not None else estimated_tokens
     tutor_quotas.settle_text(db, principal.user.id, quota_operation, estimated_tokens, actual_tokens)
@@ -173,7 +181,8 @@ def _tools(db: Session, settings: Settings, principal: Principal, session, paylo
         from app.services.evaluations import tutor_feature_allowed
         visual_allowed, _ = tutor_feature_allowed(db, session.subject_id, "tutor_visuals")
         if settings.tutor_text_pilot:
-            visual_allowed = tutor_pilot_allowed(settings, principal.user.id, "tutor_visuals",
+            visual_settings = effective_settings(settings, principal.user.id, db.get(StudentTutorPilot, principal.user.id))
+            visual_allowed = tutor_pilot_allowed(visual_settings, principal.user.id, "tutor_visuals",
                                                  session.subject_id, session.active_topic_id)
     previous_assets = {v.get("provenance", {}).get("assetId") for t in repository.recent(db, session.id)
                        for v in (getattr(t, "response_data", {}) or {}).get("visuals", [])}

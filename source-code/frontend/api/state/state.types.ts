@@ -1,3 +1,4 @@
+import type { Schemas } from '../../lib/generated/api-contract';
 import type { AvatarConfig } from '../avatars/avatar.types';
 /** Aggregate portal state and shared presentation contracts. */
 import type { Attempt, Exam } from '../assessments/assessments.types';
@@ -24,6 +25,7 @@ export type Student = {
   avatar?: AvatarConfig | null;
   accountRef: string;
   lastLoginAt?: string | null;
+  tutorRelease?: Schemas["StudentTutorReleaseResponse"] | null;
   parentId: string;
   username: string;
   term: string;

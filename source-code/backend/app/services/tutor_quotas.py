@@ -1,3 +1,5 @@
+from app.services import student_coins
+from app.config import get_settings
 from datetime import datetime, timedelta, timezone
 import math
 import uuid
@@ -128,7 +130,7 @@ def audit_history(db: Session, student_ref: str) -> dict:
         "createdAt": row.created_at} for row in rows]}
 
 
-def reserve_text(db: Session, student_id: uuid.UUID, operation_id: str, estimated_tokens: int) -> None:
+def reserve_text(db: Session, student_id: uuid.UUID, operation_id: str, estimated_tokens: int, *, feature: str = "tutor_text") -> None:
     db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": str(student_id)})
     row = ensure(db, student_id)
     existing = db.scalar(select(StudentAIUsage.id).where(StudentAIUsage.student_id == student_id,
@@ -144,10 +146,14 @@ def reserve_text(db: Session, student_id: uuid.UUID, operation_id: str, estimate
         raise DomainError("student_ai_text_quota_exhausted", "Your tutor text allowance is used up for this period. You can still review saved learning material.", 429)
     db.add_all([StudentAIUsage(student_id=student_id, operation_id=operation_id, dimension="request", event_type="reserve", quantity=1),
                 StudentAIUsage(student_id=student_id, operation_id=operation_id, dimension="text_token", event_type="reserve", quantity=estimated_tokens)])
+    if get_settings().student_coins_enforced:
+        student_coins.reserve(db, student_id, operation_id, "text", estimated_tokens, feature=feature)
     db.flush()
 
 
 def settle_text(db: Session, student_id: uuid.UUID, operation_id: str, estimated_tokens: int, actual_tokens: int) -> None:
+    if get_settings().student_coins_enforced:
+        student_coins.finish(db, student_id, operation_id, actual_tokens)
     if not db.scalar(select(StudentAIUsage.id).where(StudentAIUsage.student_id == student_id,
         StudentAIUsage.operation_id == operation_id, StudentAIUsage.dimension == "text_token", StudentAIUsage.event_type == "settle")):
         db.add(StudentAIUsage(student_id=student_id, operation_id=operation_id, dimension="text_token",
@@ -155,6 +161,8 @@ def settle_text(db: Session, student_id: uuid.UUID, operation_id: str, estimated
 
 
 def release_text(db: Session, student_id: uuid.UUID, operation_id: str, estimated_tokens: int, reason: str) -> None:
+    if get_settings().student_coins_enforced:
+        student_coins.finish(db, student_id, operation_id)
     for dimension, quantity in (("request", -1), ("text_token", -estimated_tokens)):
         if not db.scalar(select(StudentAIUsage.id).where(StudentAIUsage.student_id == student_id,
             StudentAIUsage.operation_id == operation_id, StudentAIUsage.dimension == dimension,
@@ -176,6 +184,8 @@ def reserve_voice(db: Session, student_id: uuid.UUID, operation_id: str, estimat
         raise DomainError("student_ai_voice_quota_exhausted", "Your tutor voice allowance is used up for this period. You can continue with text if text allowance remains.", 429)
     db.add(StudentAIUsage(student_id=student_id, operation_id=operation_id, dimension="voice_second",
                           event_type="reserve", quantity=max(0, estimated_seconds)))
+    if get_settings().student_coins_enforced:
+        student_coins.reserve(db, student_id, operation_id, "voice", estimated_seconds, feature="tutor_voice")
     db.flush()
 
 
@@ -188,6 +198,8 @@ def available_voice_seconds(db: Session, student_id: uuid.UUID) -> int:
 
 
 def settle_voice(db: Session, student_id: uuid.UUID, operation_id: str, estimated_seconds: int, actual_seconds: int) -> None:
+    if get_settings().student_coins_enforced:
+        student_coins.finish(db, student_id, operation_id, actual_seconds)
     if not db.scalar(select(StudentAIUsage.id).where(StudentAIUsage.student_id == student_id,
         StudentAIUsage.operation_id == operation_id, StudentAIUsage.dimension == "voice_second",
         StudentAIUsage.event_type == "settle")):
@@ -196,6 +208,8 @@ def settle_voice(db: Session, student_id: uuid.UUID, operation_id: str, estimate
 
 
 def release_voice(db: Session, student_id: uuid.UUID, operation_id: str, estimated_seconds: int, reason: str) -> None:
+    if get_settings().student_coins_enforced:
+        student_coins.finish(db, student_id, operation_id)
     if not db.scalar(select(StudentAIUsage.id).where(StudentAIUsage.student_id == student_id,
         StudentAIUsage.operation_id == operation_id, StudentAIUsage.dimension == "voice_second",
         StudentAIUsage.event_type == "release")):
