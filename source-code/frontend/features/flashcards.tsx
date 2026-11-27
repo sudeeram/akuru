@@ -760,8 +760,7 @@ export function StudentFlashcards({
             ) && <Empty title="No decks match this search" />}
           {!decksQuery.isPending && !decks.length && (
             <Empty title="No flashcards are ready yet">
-              Your Admin must release a deck for a topic included in your grade
-              and term coverage.
+              Your Admin must release a deck for an eligible topic in your enrolment.
             </Empty>
           )}
         </div>

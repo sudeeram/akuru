@@ -96,6 +96,10 @@ class DocumentRepository:
         return list(self.db.execute(query).all())
 
     def course_and_subject_exist(self, course_id: str, subject_id: str) -> bool:
+        from app.services import course_enrolment
+        if course_enrolment.enabled():
+            from app.models import CourseSubject
+            return self.db.get(CourseSubject, (course_id, subject_id)) is not None
         course = self.db.get(Course, course_id)
         subject = self.db.get(Subject, subject_id)
         return bool(course and course.phase1_active and subject)

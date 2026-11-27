@@ -29,12 +29,12 @@ export interface Schemas {
   "AssessmentResponse": { "id": string; "studentId": string; "subjectId": string; "mode": string; "status": string; "title": string; "targetMarks": number; "durationMinutes": number; "startedAt": string; "endsAt": string; "submittedAt": string | null; "skills": Array<unknown>; "difficultyProfile": { [key: string]: unknown; }; "feedbackVisible": boolean; "questions": Array<Schemas["AssessmentQuestionResponse"]>; };
   "AssessmentResultResponse": { "id": string; "version": number; "status": string; "awardedMarks": number | null; "maxMarks": number; "confidence": number; "markingDecisions": Array<Schemas["MarkingDecision"]>; "strengths": Array<string>; "smallMistakes": Array<string>; "conceptualMistakes": Array<string>; "improvedAnswer": string; "teachingExplanation": string; "topicEvidence": Array<{ [key: string]: unknown; }>; "recommendations": Array<string>; "reviewReasons": Array<string>; "subjectEngine": string; "subjectEngineVersion": string; "deterministicChecks": { [key: string]: unknown; }; "createdAt": string; };
   "AssessmentReviewRequest": { "idempotencyKey": string; "markingDecisions": Array<Schemas["MarkingDecision"]>; "feedback": string; "improvedAnswer": string; "strengths"?: Array<string>; "smallMistakes"?: Array<string>; "conceptualMistakes"?: Array<string>; "reason": string; };
-  "AssessmentStart": { "mode": Schemas["AssessmentMode"]; "subjectId": string; "blueprintId"?: string | null; "paperId"?: string | null; };
+  "AssessmentStart": { "mode": Schemas["AssessmentMode"]; "subjectId": string; "blueprintId"?: string | null; "paperId"?: string | null; "topicRefs"?: Array<string>; };
   "AttachWorkedAnswer": { "expectedQuestionRevision": number; "reopenApproved"?: boolean; };
   "AutoApprovalResult": { "number": string; "status": "unreviewed" | "needs_correction" | "ready_for_approval" | "approved" | "ai_approved" | "excluded"; "changed": boolean; "reason": string; };
   "Axis": { "label": string; "minimum": number; "maximum": number; "tick": number; };
-  "BlueprintCreate": { "name": string; "subjectId": string; "grade": 10 | 11; "term": 1 | 2 | 3; "mode"?: "mock"; "targetMarks": number; "durationMinutes": number; "questionCount": number; "skills"?: Array<string>; "difficultyProfile"?: { [key: string]: number; }; };
-  "BlueprintResponse": { "name": string; "subjectId": string; "grade": 10 | 11; "term": 1 | 2 | 3; "mode"?: "mock"; "targetMarks": number; "durationMinutes": number; "questionCount": number; "skills"?: Array<string>; "difficultyProfile"?: { [key: string]: number; }; "id": string; "status": string; };
+  "BlueprintCreate": { "name": string; "subjectId": string; "courseId"?: string; "grade"?: 10 | 11 | null; "term"?: 1 | 2 | 3 | null; "mode"?: "mock"; "targetMarks": number; "durationMinutes": number; "questionCount": number; "skills"?: Array<string>; "difficultyProfile"?: { [key: string]: number; }; };
+  "BlueprintResponse": { "name": string; "subjectId": string; "courseId"?: string; "grade"?: 10 | 11 | null; "term"?: 1 | 2 | 3 | null; "mode"?: "mock"; "targetMarks": number; "durationMinutes": number; "questionCount": number; "skills"?: Array<string>; "difficultyProfile"?: { [key: string]: number; }; "id": string; "status": string; };
   "Case": { "answer": string; "expectedMarks"?: number | null; "expectedPoints"?: Array<string>; "requiresReview"?: boolean; "holdout"?: boolean; };
   "CatalogResponse": { "courses": Array<Schemas["CourseResponse"]>; "subjects": Array<Schemas["SubjectResponse"]>; };
   "Category": { "premier": boolean; };
@@ -65,8 +65,8 @@ export interface Schemas {
   "CorpusResponse": { "id": string; "subjectId": string; "workflow": string; "versionNumber": number; "name": string; "cases": Array<{ [key: string]: unknown; }>; "status": string; "contentHash": string; "createdAt": string; "approvedAt": string | null; };
   "CorpusReview": { "decision": "approved" | "retired"; };
   "CourseResponse": { "id": string; "name": string; "phase1Active": boolean; };
-  "CoverageDiagnosticResponse": { "status": string; "message": string; "planVersion"?: number | null; "currentGrade"?: number | null; "currentTerm"?: number | null; "coveredTopics"?: Array<Schemas["PlanTopicResponse"]>; "missingPeriods"?: Array<string>; };
-  "CreateAccountRequest": { "username": string; "name": string; "password": string; "role": "parent" | "student" | "operator"; "parentId"?: string | null; "level"?: "iGCSE" | null; "grade"?: "Grade 10" | "Grade 11" | null; "term"?: "Term1" | "Term2" | "Term3" | null; "progression"?: Array<string>; "subjects"?: Array<string>; };
+  "CoverageDiagnosticResponse": { "courseId"?: string | null; "status": string; "message": string; "planVersion"?: number | null; "currentGrade"?: number | null; "currentTerm"?: number | null; "coveredTopics"?: Array<Schemas["PlanTopicResponse"]>; "missingPeriods"?: Array<string>; };
+  "CreateAccountRequest": { "username": string; "name": string; "password": string; "role": "parent" | "student" | "operator"; "parentId"?: string | null; "courseId"?: "igcse" | "ilower-secondary" | "iprimary" | null; "level"?: "iGCSE" | null; "grade"?: "Grade 10" | "Grade 11" | null; "term"?: "Term1" | "Term2" | "Term3" | null; "progression"?: Array<string>; "subjects"?: Array<string>; };
   "CreateReviewCrop": { "source"?: "paper" | "scheme"; "page": number; "kind": "diagram" | "table"; "x0": number; "y0": number; "x1": number; "y1": number; "altText": string; };
   "CurriculumAssessment": { "coverage": "supported" | "partial_or_uncertain" | "outside_current_coverage"; "percent": number; "reason": string; "policy": string; "evidence"?: Array<Schemas["CurriculumEvidence"]>; "accepted": boolean; "conflict": boolean; "mappingHash": string; };
   "CurriculumEvidence": { "chunkId": string; "topicRef": string; "title": string; "publicationId": string; "publicationVersion": number; "documentVersionId": string; "page": number; "contentHash": string; };
@@ -183,7 +183,7 @@ export interface Schemas {
   "PlanTopicResponse": { "topicRef": string; "code": string; "title": string; "groupRef": string; "groupCode": string; "groupTitle": string; };
   "PlotAxis": { "label": string; "minimum": number; "maximum": number; "tick": number; };
   "Point": { "x": number; "y": number; };
-  "PortalCatalogResponse": { "courses": Array<string>; "activeCourses": Array<string>; "grades": Array<string>; "terms": Array<string>; "kinds": Array<string>; "progressionPairs": Array<Schemas["ProgressionPairResponse"]>; };
+  "PortalCatalogResponse": { "courseOnlyEnrolment"?: boolean; "courseSubjects"?: { [key: string]: Array<string>; }; "courses": Array<string>; "activeCourses": Array<string>; "grades": Array<string>; "terms": Array<string>; "kinds": Array<string>; "progressionPairs": Array<Schemas["ProgressionPairResponse"]>; };
   "PortalStateResponse": { "user": Schemas["UserResponse"]; "catalog": Schemas["PortalCatalogResponse"]; "accounts": Array<Schemas["AccountSummaryResponse"]>; "subjects": Array<Schemas["SubjectPresentationResponse"]>; "students": Array<Schemas["StudentResponse"]>; "drafts"?: { [key: string]: unknown; }; "questions"?: Array<{ [key: string]: unknown; }>; "attempts"?: Array<{ [key: string]: unknown; }>; "assignments"?: Array<{ [key: string]: unknown; }>; "documents"?: Array<{ [key: string]: unknown; }>; "exams"?: Array<{ [key: string]: unknown; }>; "assessmentBlueprints"?: Array<{ [key: string]: unknown; }>; "officialPapers"?: Array<{ [key: string]: unknown; }>; "reviews"?: Array<{ [key: string]: unknown; }>; "plans"?: { [key: string]: unknown; }; "mastery"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; "masteryGroups"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; "recommendations"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; };
   "PotometerFacts": { "kind": "bubble_potometer"; "measurement": "water_uptake_proxy"; };
   "PreparedReviewRequest": { "contentHash": string; "confirmWholeDocument": boolean; "decisions"?: { [key: string]: string; }; };
@@ -264,7 +264,7 @@ export interface Schemas {
   "StudentAvatarConfig": { "version": 1; "base": string; "face": string; "skin": string; "hair": string; "hairColor": string; "eyes": string; "eyeColor": string; "brows": string; "mouth": string; "outfit": string; "clothesColor": string; "glasses": string; "background": string; };
   "StudentAvatarResponse": { "avatar": Schemas["StudentAvatarConfig"] | null; };
   "StudentQuotaResponse": { "studentRef": string; "studentName": string; "enabled": boolean; "state": "available" | "warning" | "exhausted" | "disabled" | "renewed"; "periodDays": number; "periodStartsAt": string; "renewsAt": string; "requests": Schemas["QuotaAmount"]; "textTokens": Schemas["QuotaAmount"]; "voiceMinutes": Schemas["QuotaAmount"]; "fallbackMessage": string; };
-  "StudentResponse": { "avatar"?: Schemas["StudentAvatarConfig"] | null; "id": string; "username": string; "name": string; "initial": string; "parentId": string; "level": string; "grade": string; "term": string; "progression": Array<Schemas["ProgressionResponse"]>; "subjects": Array<string>; "courses": { [key: string]: Schemas["SubjectCourseResponse"]; }; "needsConfiguration": boolean; "accountRef": string; "lastLoginAt"?: string | null; "tutorRelease"?: Schemas["StudentTutorReleaseResponse"] | null; };
+  "StudentResponse": { "courseId"?: string | null; "avatar"?: Schemas["StudentAvatarConfig"] | null; "id": string; "username": string; "name": string; "initial": string; "parentId": string; "level": string; "grade": string; "term": string; "progression": Array<Schemas["ProgressionResponse"]>; "subjects": Array<string>; "courses": { [key: string]: Schemas["SubjectCourseResponse"]; }; "needsConfiguration": boolean; "accountRef": string; "lastLoginAt"?: string | null; "tutorRelease"?: Schemas["StudentTutorReleaseResponse"] | null; };
   "StudentTextbook": { "textbookRef": string; "subjectId": string; "title": string; "edition": string; "publisher": string; "groupLabel": string; "structureVersion": number; "structurePublishedAt": string; "groups": Array<Schemas["StudentTextbookGroup"]>; };
   "StudentTextbookGroup": { "code": string; "title": string; "topics": Array<Schemas["StudentTextbookTopic"]>; };
   "StudentTextbookList": { "textbooks": Array<Schemas["StudentTextbook"]>; };
@@ -283,7 +283,7 @@ export interface Schemas {
   "SubmissionRequest": { "idempotencyKey": string; };
   "SupportAccessRequest": { "reason": string; };
   "SupportTranscriptResponse": { "sessionRef": string; "studentName": string; "turns": Array<{ [key: string]: unknown; }>; };
-  "TextbookCreateRequest": { "courseId"?: "igcse"; "subjectId": string; "title": string; "edition": string; "publisher"?: string; "groupLabel": "unit" | "module"; };
+  "TextbookCreateRequest": { "courseId"?: "igcse" | "iprimary" | "ilower-secondary"; "subjectId": string; "title": string; "edition": string; "publisher"?: string; "groupLabel": "unit" | "module"; };
   "TextbookListResponse": { "textbooks": Array<Schemas["TextbookResponse"]>; };
   "TextbookPageEvidence": { "topicRef": string; "documentVersionId": string; "page": number; "printedPageLabel": string; };
   "TextbookResponse": { "textbookRef": string; "courseId": string; "subjectId": string; "title": string; "edition": string; "publisher": string; "groupLabel": "unit" | "module"; "groupDisplayLabel": "Unit" | "Module"; "status": string; "structureVersion": number; "groups": Array<Schemas["GroupResponse"]>; };
@@ -339,7 +339,7 @@ export interface Schemas {
   "TutorSessionListResponse": { "sessions": Array<Schemas["TutorSessionResponse"]>; };
   "TutorSessionOptionsResponse": { "pilotMode"?: boolean; "subjects": Array<Schemas["TutorSessionSubjectOption"]>; "profiles": Array<Schemas["TutorProfileResponse"]>; };
   "TutorSessionResponse": { "sessionRef": string; "subjectId": string; "chatScope"?: "topic" | "subject"; "activeTopic": Schemas["PlanTopicResponse"]; "currentTutor": Schemas["TutorProfileResponse"]; "mode": "practice"; "status": "active" | "ended"; "startedAt": string; "endedAt"?: string | null; "turns"?: Array<Schemas["TutorTurnResponse"]>; "profileEvents"?: Array<Schemas["TutorProfileEventResponse"]>; "topicEvents"?: Array<Schemas["TutorTopicEventResponse"]>; };
-  "TutorSessionStartRequest": { "subjectId": string; "topicRef"?: string | null; "chatScope"?: "topic" | "subject"; "profileRef": string; "requestKey": string; };
+  "TutorSessionStartRequest": { "subjectId": string; "topicRef"?: string | null; "chatScope"?: "topic" | "subject" | null; "profileRef": string; "requestKey": string; };
   "TutorSessionSubjectOption": { "id": string; "name": string; "topics": Array<Schemas["PlanTopicResponse"]>; };
   "TutorSignalListResponse": { "signals": Array<Schemas["TutorSignalResponse"]>; };
   "TutorSignalProposal": { "category": "engagement" | "confidence" | "misconception" | "practice_need"; "observation": string; "evidenceRefs": Array<string>; "confidence": number; };
@@ -360,7 +360,7 @@ export interface Schemas {
   "TutorVoiceResponse": { "code": string; "name": string; "description": string; "presentation": "masculine" | "feminine" | "neutral"; "enabled"?: boolean | null; "sortOrder"?: number | null; };
   "UiFeaturesResponse": { "allowed": true; "user": Schemas["UiFeaturesUserResponse"]; };
   "UiFeaturesUserResponse": { "name": string; "role": "admin"; };
-  "UpdateStudentRequest": { "id": string; "name": string; "parentId": string; "level": "iGCSE"; "grade": "Grade 10" | "Grade 11"; "term": "Term1" | "Term2" | "Term3"; "progression": Array<string>; "subjects": Array<string>; };
+  "UpdateStudentRequest": { "id": string; "name": string; "parentId": string; "courseId"?: "igcse" | "ilower-secondary" | "iprimary" | null; "level"?: "iGCSE" | null; "grade"?: "Grade 10" | "Grade 11" | null; "term"?: "Term1" | "Term2" | "Term3" | null; "progression"?: Array<string>; "subjects": Array<string>; };
   "UpdateStudentTutorReleaseRequest": { "mode": "none" | "pilot"; "expiresAt"?: string | null; };
   "UserResponse": { "id": string; "username": string; "name": string; "role": "admin" | "parent" | "student" | "operator"; "mustChangePassword": boolean; };
   "ValidateScoring": { "requestId": string; "partLabel": string; "expectedRevision": number; "confirmReviewed": boolean; "samples": Array<Schemas["Sample"]>; };
@@ -382,6 +382,8 @@ export interface ApiOperations {
   "POST /api/v1/admin/ai-accounts": { request: Schemas["AIAccountWriteRequest"]; response: Schemas["AIAccountResponse"] };
   "POST /api/v1/admin/ai-accounts/{credential_alias}": { request: Schemas["AIAccountWriteRequest"]; response: Schemas["AIAccountResponse"] };
   "GET /api/v1/admin/ai-coins/costs": { request: unknown; response: unknown };
+  "GET /api/v1/admin/course-readiness/{course_id}/{subject_id}": { request: unknown; response: unknown };
+  "POST /api/v1/admin/course-subjects/{course_id}/{subject_id}": { request: unknown; response: unknown };
   "GET /api/v1/admin/curriculum-plans/{subject_id}": { request: unknown; response: Schemas["CurriculumPlanResponse"] };
   "POST /api/v1/admin/curriculum-plans/{subject_id}": { request: Schemas["SavePlanRequest"]; response: Schemas["CurriculumPlanResponse"] };
   "POST /api/v1/admin/curriculum-plans/{subject_id}/draft": { request: unknown; response: Schemas["CurriculumPlanResponse"] };
@@ -598,6 +600,7 @@ export interface ApiOperations {
   "GET /api/v1/student/avatar": { request: unknown; response: Schemas["StudentAvatarResponse"] };
   "PATCH /api/v1/student/avatar": { request: Schemas["StudentAvatarConfig"]; response: Schemas["StudentAvatarResponse"] };
   "DELETE /api/v1/student/avatar": { request: unknown; response: Schemas["StudentAvatarResponse"] };
+  "GET /api/v1/student/course-topics": { request: unknown; response: Schemas["CoverageDiagnosticResponse"] };
   "GET /api/v1/student/references": { request: unknown; response: unknown };
   "GET /api/v1/student/references/{document_id}/content": { request: unknown; response: unknown };
   "GET /api/v1/student/textbooks": { request: unknown; response: Schemas["StudentTextbookList"] };

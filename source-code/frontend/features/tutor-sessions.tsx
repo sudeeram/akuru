@@ -23,7 +23,7 @@ import {
   TutorTextbookEvidence,
   TutorTopicMatches,
 } from './tutor-chat-elements';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRightLeft,
   BookMarked,
@@ -85,11 +85,9 @@ export function TutorSessions({
   );
   const [session, setSession] = useState<TutorSession | null>(null);
   useFocusMode(Boolean(session));
-  const [chatScope, setChatScope] = useState<'topic' | 'subject'>('topic');
   const [historySessions, setHistorySessions] = useState<TutorSession[]>([]);
   const [historyScope, setHistoryScope] = useState('all');
   const [subject, setSubject] = useState(''),
-    [topic, setTopic] = useState(''),
     [profile, setProfile] = useState('');
   const [message, setMessage] = useState(''),
     [error, setError] = useState(''),
@@ -172,7 +170,7 @@ export function TutorSessions({
       setProfileOptions(profiles);
       setHistorySessions(sessions.sessions);
       const active =
-        sessions.sessions.find((item) => item.status === 'active') || null;
+        sessions.sessions.find((item) => item.status === 'active' && item.chatScope === 'subject') || null;
       setSession(active);
       const retained = active
         ? [...active.turns]
@@ -220,17 +218,9 @@ export function TutorSessions({
   useEffect(() => {
     void load();
   }, [load]);
-  const subjectChoice = useMemo(
-    () => options?.subjects.find((item) => item.id === subject),
-    [options, subject],
+  const legacySession = historySessions.find(
+    (item) => item.status === 'active' && item.chatScope !== 'subject',
   );
-  useEffect(() => {
-    if (
-      subjectChoice &&
-      !subjectChoice.topics.some((item) => item.topicRef === topic)
-    )
-      setTopic(subjectChoice.topics[0]?.topicRef || '');
-  }, [subjectChoice, topic]);
   const avatar = profileOptions?.avatars.find(
     (item) => item.code === session?.currentTutor.avatarCode,
   );
@@ -298,9 +288,8 @@ export function TutorSessions({
     return (
       <div className="stack">
         <Heading eyebrow="STUDENT · PRACTICE" title="Start a tutor session">
-          Choose Subject chat to explore across your available topics, or Topic
-          chat for focused learning. Tutor help is available during practice
-          only.{' '}
+          Choose a subject and ask about any of its available topics.
+          Tutor help is available during practice only.{' '}
           {options.pilotMode &&
             'This text tutoring pilot includes the covered topics listed below.'}
         </Heading>
@@ -310,7 +299,17 @@ export function TutorSessions({
           </div>
         )}
         {quota && <QuotaSummary quota={quota} />}
-        {!options.profiles.length ? (
+        {legacySession ? (
+          <section className="panel stack">
+            <h2>Finish your previous Topic chat</h2>
+            <p>Your transcript is available under previous conversations. End this chat to start a Subject chat.</p>
+            <Button disabled={busy} onClick={() => void act(
+              () => endTutorSession(legacySession.sessionRef, key()), 'Topic chat archived.',
+            )}>
+              End Topic chat
+            </Button>
+          </section>
+        ) : !options.profiles.length ? (
           <Empty title="Create a tutor first">
             Go to My tutors and build an AKURU tutor profile.
           </Empty>
@@ -326,35 +325,11 @@ export function TutorSessions({
               event.preventDefault();
               void act(
                 () =>
-                  startTutorSession(subject, topic, profile, key(), chatScope),
+                  startTutorSession(subject, profile, key()),
                 'Tutor session started.',
               );
             }}
           >
-            <fieldset className="tutor-choice stack">
-              <legend>Chat scope</legend>
-              <div className="button-row">
-                {(['topic', 'subject'] as const).map((scope) => (
-                  <label key={scope} data-selected={chatScope === scope}>
-                    <input
-                      type="radio"
-                      name="chat-scope"
-                      value={scope}
-                      checked={chatScope === scope}
-                      onChange={() => setChatScope(scope)}
-                    />
-                    <span>
-                      {scope === 'topic' ? 'Topic chat' : 'Subject chat'}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <small>
-                {chatScope === 'subject'
-                  ? 'Ask across the published, covered topics released for you in this subject. AKURU retrieves relevant passages; it does not send the whole textbook.'
-                  : 'Focus on one selected topic. You can move topics during this conversation.'}
-              </small>
-            </fieldset>
             <label className="stack">
               <span>Subject</span>
               <select
@@ -368,21 +343,6 @@ export function TutorSessions({
                 ))}
               </select>
             </label>
-            {chatScope === 'topic' && (
-              <label className="stack">
-                <span>Covered topic</span>
-                <select
-                  value={topic}
-                  onChange={(event) => setTopic(event.target.value)}
-                >
-                  {subjectChoice?.topics.map((item) => (
-                    <option key={item.topicRef} value={item.topicRef}>
-                      {item.groupCode} · {item.code} · {item.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <label className="stack">
               <span>Tutor</span>
               <select
@@ -399,12 +359,7 @@ export function TutorSessions({
             <Button
               className="primary"
               type="submit"
-              disabled={
-                busy ||
-                (chatScope === 'topic' && !topic) ||
-                !subject ||
-                !profile
-              }
+              disabled={busy || !subject || !profile}
             >
               <MessageCircle size={16} />
               {busy ? 'Starting…' : 'Enter tutor room'}
@@ -422,7 +377,7 @@ export function TutorSessions({
               >
                 <option value="all">All chats</option>
                 <option value="subject">Subject chat</option>
-                <option value="topic">Topic chat</option>
+                <option value="topic">Previous Topic chats</option>
               </select>
             </label>
             {historySessions
@@ -459,10 +414,7 @@ export function TutorSessions({
   const topics =
     options.subjects.find((item) => item.id === session.subjectId)?.topics ||
     [];
-  const activeLabel =
-    session.chatScope === 'subject'
-      ? `${session.subjectId.toUpperCase()} · Subject chat`
-      : `${session.activeTopic.groupCode} · ${session.activeTopic.code} · ${session.activeTopic.title}`;
+  const activeLabel = `${session.subjectId.toUpperCase()} · Subject chat`;
   const tutorName = session.currentTutor.name;
   return (
     <div className="stack tutor-room-page">
@@ -505,10 +457,7 @@ export function TutorSessions({
           <MetadataBadge>{session.subjectId.toUpperCase()}</MetadataBadge>
           <h2>{activeLabel}</h2>
           <p>
-            {session.chatScope === 'subject'
-              ? 'Subject chat across your released topics'
-              : 'Topic chat'}{' '}
-            · Practice only · Tutor profile version{' '}
+            Chat across your released topics · Practice only · Tutor profile version{' '}
             {session.currentTutor.version}
           </p>
         </div>
@@ -537,32 +486,6 @@ export function TutorSessions({
               ))}
             </select>
           </label>
-          {session.chatScope !== 'subject' && (
-            <label>
-              <span>Move topic</span>
-              <select
-                value={session.activeTopic.topicRef}
-                disabled={busy}
-                onChange={(event) =>
-                  void act(
-                    () =>
-                      switchTutorTopic(
-                        session.sessionRef,
-                        event.target.value,
-                        key(),
-                      ),
-                    'Active topic changed.',
-                  )
-                }
-              >
-                {topics.map((item) => (
-                  <option key={item.topicRef} value={item.topicRef}>
-                    {item.groupCode} · {item.code} · {item.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
         </div>
       </section>
       <section
@@ -578,12 +501,7 @@ export function TutorSessions({
           />
           <div className="tutor-chat-heading">
             <h2>{tutorName}</h2>
-            <p>
-              AI study companion ·{' '}
-              {session.chatScope === 'subject'
-                ? 'Subject chat'
-                : session.activeTopic.title}
-            </p>
+            <p>AI study companion · Subject chat</p>
           </div>
           <span className="tutor-chat-status">
             <span aria-hidden="true" />
@@ -888,8 +806,7 @@ export function TutorSessions({
         </output>
       )}
       <AdvancedPanel title="Sources, guided practice and session tools">
-        {session.chatScope === 'subject' &&
-          (toolAvailability.guidedPractice || toolAvailability.voice) && (
+        {(toolAvailability.guidedPractice || toolAvailability.voice) && (
             <section className="panel stack">
               <label>
                 <span>
@@ -1119,10 +1036,7 @@ export function TutorSessions({
           ))}
           <small>
             AKURU names a page only when it finds an authorized passage in your
-            {session.chatScope === 'subject'
-              ? 'authorised subject topics'
-              : 'current topic'}{' '}
-            and published textbook edition.
+            subject’s published textbook edition.
           </small>
         </section>
         <section className="panel stack tutor-guided-practice">

@@ -1,4 +1,6 @@
 'use client';
+import { useQuery } from '@tanstack/react-query';
+import { learnerLevel } from '@/lib/course-enrolment';
 import { DeterministicAnswerInput } from './deterministic-answer-input';
 import { DrawingSubmissions } from './drawing-submissions';
 import { ModelAnswerVisuals, PracticeWorkedAnswer } from './answer-visuals';
@@ -85,7 +87,7 @@ export function Subjects(p: FeatureProps) {
   return (
     <>
       <Heading
-        eyebrow={`${p.child.grade} · MY SUBJECTS`}
+        eyebrow={`${learnerLevel(p.child, p.data.catalog.courseOnlyEnrolment)} · MY SUBJECTS`}
         title="Follow your curiosity."
       >
         Build understanding, one topic at a time.
@@ -116,7 +118,7 @@ export function Subjects(p: FeatureProps) {
         <div>
           <strong>{active.name}</strong>
           <span>
-            {p.child.courses[active.id]?.level} · {p.child.grade}
+            {p.child.courses[active.id]?.level}
           </span>
         </div>
         <MetadataBadge>Demo learning collection</MetadataBadge>
@@ -200,8 +202,7 @@ export function Subjects(p: FeatureProps) {
       )}
       <div className="source-note">
         Questions are approved by your Admin and limited to units covered for
-        your grade and term. If no questions appear, ask your Admin to complete
-        textbook units, term coverage and paper review.
+        your enrolment. If no questions appear, ask your Admin to check published topics and paper review.
       </div>
       <section className="panel spaced">
         <h3>Approved family resources</h3>
@@ -235,7 +236,34 @@ export function Subjects(p: FeatureProps) {
   );
 }
 
+function useAssessmentTopics(p: FeatureProps) {
+  const [selection, setSelection] = useState({ subject: '', topic: '' });
+  const query = useQuery({
+    queryKey: ['assessment-course-topics', p.child.id, p.child.courseId, p.subject],
+    queryFn: () => api<{ coveredTopics: { topicRef: string; title: string; groupTitle: string }[] }>(
+      `student/course-topics?subjectId=${encodeURIComponent(p.subject)}`,
+    ),
+    enabled: Boolean(p.data.catalog.courseOnlyEnrolment && p.subject),
+  });
+  const topic = selection.subject === p.subject &&
+    query.data?.coveredTopics.some((item) => item.topicRef === selection.topic) ? selection.topic : '';
+  return {
+    refs: topic ? [topic] : [],
+    picker: query.data?.coveredTopics.length ? (
+      <label>Focus topic (optional)
+        <select value={topic} onChange={(event) => setSelection({ subject: p.subject, topic: event.target.value })}>
+          <option value="">All available topics</option>
+          {query.data.coveredTopics.map((item) => <option key={item.topicRef} value={item.topicRef}>
+            {item.groupTitle} · {item.title}
+          </option>)}
+        </select>
+      </label>
+    ) : null,
+  };
+}
+
 export function Practice(p: FeatureProps) {
+  const focus = useAssessmentTopics(p);
   const practice = p.data.exams.find(
     (e) => e.status === 'active' && e.mode === 'practice',
   );
@@ -353,7 +381,8 @@ export function Practice(p: FeatureProps) {
   }
   if (!q)
     return (
-      <Empty title="No questions available for this term">
+      <Empty title="Start practice">
+        {focus.picker}
         <Button
           className="primary spaced"
           onClick={async () => {
@@ -363,6 +392,7 @@ export function Practice(p: FeatureProps) {
               await api('assessments/start', {
                 mode: 'practice',
                 subjectId: p.subject,
+                topicRefs: focus.refs,
               });
               await p.refresh();
             } catch (e: unknown) {
@@ -376,7 +406,7 @@ export function Practice(p: FeatureProps) {
           Start eligible practice
         </Button>
         {error ||
-          'AKURU selects from all mapped units covered up to your current term.'}
+          'AKURU selects from eligible questions mapped to available topics.'}
       </Empty>
     );
   const active = p.data.exams.find(
@@ -422,7 +452,7 @@ export function Practice(p: FeatureProps) {
           options={qs.map((q) => ({ value: q.id, label: q.title }))}
         />
         <MetadataBadge>
-          {p.child.courses[p.subject]?.level} · {p.child.grade}
+          {p.child.courses[p.subject]?.level}
         </MetadataBadge>
       </div>
       <div className="workspace-grid">
@@ -702,6 +732,7 @@ export function Practice(p: FeatureProps) {
 }
 
 export function Exams(p: FeatureProps) {
+  const focus = useAssessmentTopics(p);
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState(false),
@@ -993,6 +1024,7 @@ export function Exams(p: FeatureProps) {
               </p>
             </div>
             <div className="stack">
+              {focus.picker}
               <Button
                 className="primary"
                 disabled={
@@ -1007,6 +1039,7 @@ export function Exams(p: FeatureProps) {
                     await api('assessments/start', {
                       mode: 'mock',
                       subjectId: p.subject,
+                      topicRefs: focus.refs,
                     });
                     setIndex(0);
                     await p.refresh();
@@ -1178,7 +1211,7 @@ export function ProgressView(p: FeatureProps) {
             onChange={p.setSelected}
             options={p.data.students.map((s) => ({
               value: s.id,
-              label: `${s.name} · ${s.grade}`,
+              label: `${s.name} · ${learnerLevel(s, p.data.catalog.courseOnlyEnrolment)}`,
             }))}
           />
         </div>

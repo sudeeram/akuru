@@ -19,6 +19,7 @@ from app.schemas.flashcards import (FlashcardCardResponse, FlashcardDeckResponse
     FlashcardReportResponse, FlashcardStudyOption, FlashcardStudyOptionsResponse)
 from app.security import Principal
 from app.services.curriculum_plans import student_coverage
+from app.services import course_enrolment
 from app.storage.base import ObjectStorage, StoredObject
 
 
@@ -337,12 +338,16 @@ def release(db: Session, principal: Principal, deck_ref: str):
 
 def student_decks(db: Session, principal: Principal):
     coverage_by_subject = {}
+    course_id = course_enrolment.current_course(db, principal.user.id)
     rows = []
     for deck in db.scalars(select(FlashcardDeck).where(
         FlashcardDeck.status == "released").order_by(FlashcardDeck.released_at.desc())).all():
         topic = db.get(TextbookTopic, deck.topic_id)
         version = db.get(TextbookTopicContentVersion, deck.content_version_id)
         if not topic or topic.status != "published" or not version or version.status != "published":
+            continue
+        if course_enrolment.enabled() and (topic.course_id != course_id or not course_enrolment.can_access(
+                db, principal.user.id, topic.course_id, topic.subject_id)):
             continue
         if topic.subject_id not in coverage_by_subject:
             coverage = student_coverage(db, principal.user.id, topic.subject_id)

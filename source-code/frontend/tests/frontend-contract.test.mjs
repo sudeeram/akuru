@@ -822,7 +822,7 @@ test('admin sees group-level Topic 1 launch readiness without coupling later top
     textbookStructure,
     /does not change existing topic identities or published versions/,
   );
-  assert.match(textbookStructure, /Owned by iGCSE/);
+  assert.match(textbookStructure, /Owned by .*courseId/);
   assert.match(api, /getTopicLaunchReadiness/);
   assert.match(textbookStructure, /View launch readiness/);
   assert.match(textbookStructure, /Detach from topic/);

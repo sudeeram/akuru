@@ -1,4 +1,5 @@
 'use client';
+import { learnerLevel } from '@/lib/course-enrolment';
 import { MetadataBadge } from '@/components/portal/badges';
 /* React Compiler is not enabled here. Effects intentionally synchronise authentication, legacy links and document focus. */
 /* eslint-disable react/react-compiler */
@@ -329,14 +330,14 @@ export function Portal() {
       role === 'admin' ? adminNav : role === 'parent' ? parentNav : studentNav;
     const activeView = viewForPath(role, location.pathname);
     const label =
-      describeRoute(location.pathname)?.label ??
+      (activeView === 'coverage' && data?.catalog.courseOnlyEnrolment ? 'Course content readiness' : describeRoute(location.pathname)?.label) ??
       roleNav.find(([id]) => id === activeView)?.[1] ??
       'Learning workspace';
     document.title = `${label} · AKURU`;
     window.requestAnimationFrame(() =>
       document.getElementById('main-content')?.focus(),
     );
-  }, [role, location.pathname]);
+  }, [role, location.pathname, data?.catalog.courseOnlyEnrolment]);
   const notify = (message: string) => {
     setNotice(message);
     setTimeout(() => setNotice(''), 4500);
@@ -610,11 +611,15 @@ export function Portal() {
           admin ? 'Admin portal' : operator ? 'Operator portal' : parent ? 'Family portal' : 'Student portal'
         }
         title={
-          describeRoute(location.pathname)?.label ??
+          (view === 'coverage' && data.catalog.courseOnlyEnrolment ? 'Course content readiness' : describeRoute(location.pathname)?.label) ??
           nav.find((n) => n[0] === view)?.[1] ??
           'Learning workspace'
         }
-        breadcrumbs={routeBreadcrumbs(location.pathname)}
+        breadcrumbs={routeBreadcrumbs(location.pathname).map((crumb) =>
+          crumb.label === 'Grade & term coverage' && data.catalog.courseOnlyEnrolment
+            ? { ...crumb, label: 'Course content readiness' }
+            : crumb,
+        )}
         onNavigatePath={navigateTo}
         focusAvailable={
           !admin &&
@@ -644,7 +649,7 @@ export function Portal() {
                   >
                     {data.students.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name} · {item.grade}
+                        {item.name} · {learnerLevel(item, data.catalog.courseOnlyEnrolment)}
                       </option>
                     ))}
                   </select>
@@ -667,7 +672,7 @@ export function Portal() {
                 </label>
               )}
               <small>
-                {child.grade} · {child.term}
+                {learnerLevel(child, data.catalog.courseOnlyEnrolment)}
               </small>
             </section>
           )
@@ -677,7 +682,7 @@ export function Portal() {
         items={[
           ...nav.map(([id, label, icon]) => ({
             id,
-            label,
+            label: id === 'coverage' && data.catalog.courseOnlyEnrolment ? 'Course content readiness' : label,
             icon,
             group: ['security', 'profile', 'community'].includes(id)
               ? 'Account'
@@ -751,7 +756,7 @@ export function Portal() {
               <span>
                 {data.user.name}
                 <small>
-                  {admin ? 'Administrator' : operator ? 'Operator' : parent ? 'Parent' : child.grade}
+                  {admin ? 'Administrator' : operator ? 'Operator' : parent ? 'Parent' : learnerLevel(child, data.catalog.courseOnlyEnrolment)}
                 </small>
               </span>
             </button>
@@ -817,7 +822,7 @@ export function Portal() {
           ) : view === 'security' ? (
             <AccountSecurity notify={notify} />
           ) : operator || (admin && view === 'ai-coins') ? (
-            <StaffCoinWorkspace actor={data.user.id} admin={admin} />
+            <StaffCoinWorkspace actor={data.user.id} admin={admin} catalogue={data.catalog} />
           ) : view === 'community' && !admin && !parent ? (
             <StudentCommunity
               actorRef={data.user.id}

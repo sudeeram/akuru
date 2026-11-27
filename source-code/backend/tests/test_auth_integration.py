@@ -1953,3 +1953,128 @@ def test_coin_wallet_serializes_concurrent_retries_and_reservations():
             db.execute(delete(User).where(User.id == student_id))
             db.execute(delete(User).where(User.id == parent_id))
             db.commit()
+
+
+@pytest.mark.integration
+def test_course_only_enrolment_scopes_student_topics_and_preserves_history(auth_client, monkeypatch):
+    from app.models import AssessmentCurriculumSnapshot, CourseSubject
+    from app.services import course_enrolment, community, tutor_sessions
+
+    monkeypatch.setattr(course_enrolment, "enabled", lambda: True)
+    client, username, password = auth_client
+    db = next(app.dependency_overrides[get_db]())
+    admin = db.scalar(select(User).where(User.username == username))
+    suffix = uuid.uuid4().hex[:10]
+    parent = User(username=f"course-parent-{suffix}", display_name="Course parent", role="parent",
+                  password_hash=hash_password(password), must_change_password=False)
+    operator = User(username=f"course-operator-{suffix}", display_name="Course operator", role="operator",
+                    password_hash=hash_password(password), must_change_password=False)
+    db.add_all([parent, operator])
+    db.flush()
+    topics = {}
+    books = {}
+    for course in course_enrolment.COURSES:
+        if db.get(CourseSubject, (course, "maths")) is None:
+            db.add(CourseSubject(course_id=course, subject_id="maths"))
+        book = Textbook(course_id=course, subject_id="maths", title=f"Maths {course} {suffix}",
+                        edition="1", publisher="Fixture", group_label="unit",
+                        status="published", created_by=admin.id)
+        db.add(book)
+        db.flush()
+        books[course] = book
+        group = TextbookGroup(textbook_id=book.id, code="1", title="Unit 1", sequence=1, status="published")
+        db.add(group)
+        db.flush()
+        topic = TextbookTopic(textbook_id=book.id, group_id=group.id, course_id=course, subject_id="maths",
+                              code="1", title=f"Maths {course}", sequence=1, status="published")
+        db.add(topic)
+        db.flush()
+        topics[course] = topic
+        db.add(TextbookStructureVersion(textbook_id=book.id, version_number=1,
+            published_by=admin.id, snapshot={"groups": [{"code": group.code, "title": group.title,
+                "topics": [{"code": topic.code, "title": topic.title, "topicRef": topic.public_ref}]}]}))
+        db.add(TextbookTopicContentVersion(topic_id=topic.id, version_number=1, status="published",
+            source_manifest=[], extraction_manifest={}, published_by=admin.id))
+    db.commit()
+
+    login = client.post("/api/v1/auth/login", json={"username": username, "password": password}).json()
+    headers = {"X-CSRF-Token": login["csrfToken"]}
+    assert client.post("/api/v1/admin/course-subjects/iprimary/maths", headers=headers, json={}).status_code == 204
+    account = {"name": "Course learner", "role": "student", "password": password, "parentId": str(parent.id)}
+    learners = {}
+    for course in course_enrolment.COURSES:
+        response = client.post("/api/v1/admin/accounts", headers=headers, json={
+            **account, "username": f"course-{course}-{suffix}", "courseId": course, "subjects": ["maths"],
+        })
+        assert response.status_code == 201, response.text
+        learners[course] = uuid.UUID(response.json()["id"])
+
+    rejected = client.post("/api/v1/admin/accounts", headers=headers, json={
+        **account, "username": f"invalid-course-{suffix}", "courseId": "iprimary", "subjects": ["biology"],
+    })
+    assert rejected.status_code == 422
+    for course, learner in learners.items():
+        assert community.course_ids(db, learner) == {course}
+        assert db.scalar(select(StudentProgression).where(StudentProgression.student_id == learner)) is None
+        covered = client.get(f"/api/v1/admin/students/{learner}/coverage", params={"subjectId": "maths"}).json()
+        assert covered["courseId"] == course
+        references = {item["topicRef"] for item in covered["coveredTopics"]}
+        assert topics[course].public_ref in references
+        assert all(topic.public_ref not in references for key, topic in topics.items() if key != course)
+
+    readiness = client.get("/api/v1/admin/course-readiness/ilower-secondary/maths")
+    assert readiness.status_code == 200
+    assert readiness.json()["topics"][0]["topicRef"] == topics["ilower-secondary"].public_ref
+    assert readiness.json()["topics"][0]["flashcardsReleased"] is False
+    learner = learners["igcse"]
+    historical = snapshot(db, f"course-only-{suffix}", learner, "maths")
+    assert historical.grade is None and historical.term is None and historical.plan_id is None
+    assert str(topics["igcse"].id) in historical.covered_topic_ids
+    transfer = client.post("/api/v1/admin/students", headers=headers, json={
+        "id": str(learner), "name": account["name"], "parentId": str(parent.id),
+        "courseId": "iprimary", "subjects": ["maths"],
+    })
+    assert transfer.status_code == 200, transfer.text
+    assert transfer.json()["level"] == "iPrimary"
+    assert db.get(AssessmentCurriculumSnapshot, historical.id).course_id == "igcse"
+
+    student_client = TestClient(app, base_url="http://localhost")
+    student = db.get(User, learner)
+    student.must_change_password = False
+    db.commit()
+    student_login = student_client.post("/api/v1/auth/login", json={"username": student.username, "password": password})
+    assert student_login.status_code == 200
+    result = student_client.get("/api/v1/student/course-topics", params={"subjectId": "maths"}).json()
+    assert result["courseId"] == "iprimary"
+    assert student_client.get(
+        f"/api/v1/student/textbooks/{books['iprimary'].public_ref}/topics/{topics['iprimary'].public_ref}"
+    ).status_code == 200
+    assert student_client.get(
+        f"/api/v1/student/textbooks/{books['igcse'].public_ref}/topics/{topics['igcse'].public_ref}"
+    ).status_code == 404
+    options = tutor_sessions.options(db, learner)
+    assert [t.topicRef for item in options.subjects for t in item.topics] == [topics["iprimary"].public_ref]
+    assert student_client.get("/api/v1/student/course-topics", params={"subjectId": "biology"}).status_code == 409
+
+    operator_client = TestClient(app, base_url="http://localhost")
+    operator_login = operator_client.post("/api/v1/auth/login", json={
+        "username": operator.username, "password": password,
+    }).json()
+    operator_headers = {"X-CSRF-Token": operator_login["csrfToken"]}
+    assert operator_client.get("/api/v1/state").json()["catalog"]["courseOnlyEnrolment"] is True
+    empty = operator_client.post("/api/v1/staff/accounts", headers=operator_headers, json={
+        **account, "username": f"empty-course-{suffix}", "courseId": "iprimary", "subjects": [],
+    })
+    assert empty.status_code == 201, empty.text
+    assert operator_client.post("/api/v1/admin/students", headers=operator_headers, json={
+        "id": empty.json()["id"], "name": "Attempted transfer", "parentId": str(parent.id),
+        "courseId": "ilower-secondary", "subjects": [],
+    }).status_code == 403
+
+    parent_client = TestClient(app, base_url="http://localhost")
+    assert parent_client.post("/api/v1/auth/login", json={
+        "username": parent.username, "password": password,
+    }).status_code == 200
+    rows = parent_client.get("/api/v1/state").json()["students"]
+    assert {row["id"] for row in rows} == {*(str(value) for value in learners.values()), empty.json()["id"]}
+    assert all(not row["grade"] and not row["term"] for row in rows)

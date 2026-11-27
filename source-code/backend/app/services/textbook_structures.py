@@ -13,6 +13,7 @@ from sqlalchemy import Text, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.errors import DomainError
+from app.services import course_enrolment
 from app.models import (
     AssessmentCurriculumSnapshot, AuditEvent, Course, CurriculumPlan, CurriculumPlanTopic, Document, DocumentBlock,
     DocumentJob, DocumentPage, DocumentVersion, FlashcardDeck, ImprovementRecommendation, OfficialQuestionTopicMapping,
@@ -502,10 +503,15 @@ def topic_launch_readiness(db: Session, textbook_ref: str, topic_ref: str,
         TextbookTopicContentVersion.topic_id == topic.id,
         TextbookTopicContentVersion.status == "published",
     ))
-    covered = bool(db.scalar(select(CurriculumPlanTopic.topic_id).join(
-        CurriculumPlan, CurriculumPlan.id == CurriculumPlanTopic.plan_id,
-    ).where(CurriculumPlan.status == "published", CurriculumPlan.textbook_id == book.id,
-            CurriculumPlanTopic.topic_id == topic.id).limit(1)))
+    course_only = course_enrolment.enabled()
+    if course_only:
+        covered = bool(published and book.status == "published" and group
+                       and group.status == "published" and topic.status == "published")
+    else:
+        covered = bool(db.scalar(select(CurriculumPlanTopic.topic_id).join(
+            CurriculumPlan, CurriculumPlan.id == CurriculumPlanTopic.plan_id,
+        ).where(CurriculumPlan.status == "published", CurriculumPlan.textbook_id == book.id,
+                CurriculumPlanTopic.topic_id == topic.id).limit(1)))
     chunks = db.scalars(select(RetrievalChunk).where(
         RetrievalChunk.topic_id == topic.id, RetrievalChunk.status == "active",
         RetrievalChunk.topic_content_version_id == (published.id if published else None),
@@ -530,7 +536,7 @@ def topic_launch_readiness(db: Session, textbook_ref: str, topic_ref: str,
         FlashcardDeck.status == "released",
     ).order_by(FlashcardDeck.released_at.desc()))
     student_ok = False
-    student_message = "Choose a pilot Student to verify enrolment and cumulative Grade/Term coverage."
+    student_message = "Choose a Student to verify topic access."
     if student_id:
         try:
             parsed_student = uuid.UUID(student_id)
@@ -562,7 +568,8 @@ def topic_launch_readiness(db: Session, textbook_ref: str, topic_ref: str,
          "message": f"Published content version {published.version_number}." if published else "Publish this topic independently.",
          "href": "/#units"},
         {"code": "coverage_active", "label": "Coverage active", "passed": covered,
-         "message": "The topic is in active published Grade/Term coverage." if covered else "Add the published topic to Grade & term coverage.",
+         "message": (("The topic is published for this course and subject." if covered else "Publish this topic for the course.")
+                     if course_only else ("The topic is in active published Grade/Term coverage." if covered else "Add the published topic to Grade & term coverage.")),
          "href": "/#coverage"},
         {"code": "student_eligible", "label": "Student eligible", "passed": student_ok,
          "message": student_message, "href": "/#accounts"},
@@ -576,7 +583,7 @@ def topic_launch_readiness(db: Session, textbook_ref: str, topic_ref: str,
          "message": "An Admin-reviewed deck is released." if released_deck else "Review every card and release the deck.",
          "href": "/#flashcards"},
         {"code": "student_access", "label": "Student access enabled", "passed": bool(released_deck and student_ok),
-         "message": "The selected Student can use the released deck." if released_deck and student_ok else "Release the deck and verify the selected Student's cumulative coverage.",
+         "message": "The selected Student can use the released deck." if released_deck and student_ok else "Release the deck and verify the selected Student's topic access.",
          "href": "/#flashcards"},
     ]
     return TopicLaunchReadinessResponse(topicRef=topic.public_ref, topicTitle=topic.title,
@@ -745,14 +752,18 @@ def _response(db: Session, book: Textbook) -> TextbookResponse:
     published_topic_ids = set(db.scalars(select(TextbookTopicContentVersion.topic_id).where(
         TextbookTopicContentVersion.status == "published",
     )).all())
-    covered_topic_ids = set(db.scalars(select(CurriculumPlanTopic.topic_id).join(
-        CurriculumPlan, CurriculumPlan.id == CurriculumPlanTopic.plan_id,
-    ).where(
-        CurriculumPlan.course_id == book.course_id,
-        CurriculumPlan.subject_id == book.subject_id,
-        CurriculumPlan.textbook_id == book.id,
-        CurriculumPlan.status == "published",
-    )).all())
+    if course_enrolment.enabled():
+        covered_topic_ids = {topic.id for topic, _ in curriculum_plans.published_course_topics(
+            db, book.course_id, book.subject_id) if topic.textbook_id == book.id}
+    else:
+        covered_topic_ids = set(db.scalars(select(CurriculumPlanTopic.topic_id).join(
+            CurriculumPlan, CurriculumPlan.id == CurriculumPlanTopic.plan_id,
+        ).where(
+            CurriculumPlan.course_id == book.course_id,
+            CurriculumPlan.subject_id == book.subject_id,
+            CurriculumPlan.textbook_id == book.id,
+            CurriculumPlan.status == "published",
+        )).all())
     groups = db.scalars(select(TextbookGroup).where(
         TextbookGroup.textbook_id == book.id, TextbookGroup.status != "archived",
     ).order_by(TextbookGroup.sequence, TextbookGroup.code)).all()
@@ -823,7 +834,9 @@ def get_topic_quality(db: Session, textbook_ref: str, topic_ref: str) -> dict:
 
 def create_textbook(db: Session, principal: Principal, payload: TextbookCreateRequest) -> TextbookResponse:
     course = db.get(Course, payload.courseId)
-    if not course or not course.phase1_active:
+    if course_enrolment.enabled():
+        course_enrolment.validate(db, payload.courseId, {payload.subjectId})
+    elif not course or not course.phase1_active:
         raise DomainError("inactive_course", "Only the active iGCSE course can receive textbooks.", 422)
     if not db.get(Subject, payload.subjectId):
         raise DomainError("subject_not_found", "Choose a supported iGCSE subject.", 422)

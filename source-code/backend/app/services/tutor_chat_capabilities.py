@@ -33,7 +33,7 @@ def available(db, settings, principal, session):
     papers=False
     try:
         tutor_past_papers.require_access(db,settings,principal,session)
-        papers=bool(tutor_past_papers.eligible(db,principal.user.id,session.subject_id))
+        papers=tutor_past_papers.has_eligible_release(db,principal.user.id,session.subject_id)
     except DomainError as error:
         if error.status_code not in {403,409}: raise
     return {'guidedPractice':practice,'voice':voice,

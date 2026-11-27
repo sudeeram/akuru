@@ -60,6 +60,7 @@ class CurriculumPlanResponse(BaseModel):
 
 
 class CoverageDiagnosticResponse(BaseModel):
+    courseId: str | None = None
     status: str
     message: str
     planVersion: int | None = None

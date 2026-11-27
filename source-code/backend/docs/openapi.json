@@ -1752,6 +1752,14 @@
           "subjectId": {
             "title": "Subjectid",
             "type": "string"
+          },
+          "topicRefs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Topicrefs",
+            "type": "array"
           }
         },
         "required": [
@@ -1855,6 +1863,11 @@
       },
       "BlueprintCreate": {
         "properties": {
+          "courseId": {
+            "default": "igcse",
+            "title": "Courseid",
+            "type": "string"
+          },
           "difficultyProfile": {
             "additionalProperties": {
               "type": "integer"
@@ -1869,12 +1882,19 @@
             "type": "integer"
           },
           "grade": {
-            "enum": [
-              10,
-              11
+            "anyOf": [
+              {
+                "enum": [
+                  10,
+                  11
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Grade",
-            "type": "integer"
+            "title": "Grade"
           },
           "mode": {
             "const": "mock",
@@ -1913,20 +1933,25 @@
             "type": "integer"
           },
           "term": {
-            "enum": [
-              1,
-              2,
-              3
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Term",
-            "type": "integer"
+            "title": "Term"
           }
         },
         "required": [
           "name",
           "subjectId",
-          "grade",
-          "term",
           "targetMarks",
           "durationMinutes",
           "questionCount"
@@ -1936,6 +1961,11 @@
       },
       "BlueprintResponse": {
         "properties": {
+          "courseId": {
+            "default": "igcse",
+            "title": "Courseid",
+            "type": "string"
+          },
           "difficultyProfile": {
             "additionalProperties": {
               "type": "integer"
@@ -1950,12 +1980,19 @@
             "type": "integer"
           },
           "grade": {
-            "enum": [
-              10,
-              11
+            "anyOf": [
+              {
+                "enum": [
+                  10,
+                  11
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Grade",
-            "type": "integer"
+            "title": "Grade"
           },
           "id": {
             "format": "uuid",
@@ -2003,20 +2040,25 @@
             "type": "integer"
           },
           "term": {
-            "enum": [
-              1,
-              2,
-              3
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Term",
-            "type": "integer"
+            "title": "Term"
           }
         },
         "required": [
           "name",
           "subjectId",
-          "grade",
-          "term",
           "targetMarks",
           "durationMinutes",
           "questionCount",
@@ -3052,6 +3094,17 @@
       },
       "CoverageDiagnosticResponse": {
         "properties": {
+          "courseId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courseid"
+          },
           "coveredTopics": {
             "items": {
               "$ref": "#/components/schemas/PlanTopicResponse"
@@ -3117,6 +3170,22 @@
       },
       "CreateAccountRequest": {
         "properties": {
+          "courseId": {
+            "anyOf": [
+              {
+                "enum": [
+                  "igcse",
+                  "ilower-secondary",
+                  "iprimary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courseid"
+          },
           "grade": {
             "anyOf": [
               {
@@ -8998,6 +9067,21 @@
             "title": "Activecourses",
             "type": "array"
           },
+          "courseOnlyEnrolment": {
+            "default": false,
+            "title": "Courseonlyenrolment",
+            "type": "boolean"
+          },
+          "courseSubjects": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Coursesubjects",
+            "type": "object"
+          },
           "courses": {
             "items": {
               "type": "string"
@@ -12417,6 +12501,17 @@
               }
             ]
           },
+          "courseId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courseid"
+          },
           "courses": {
             "additionalProperties": {
               "$ref": "#/components/schemas/SubjectCourseResponse"
@@ -13108,8 +13203,12 @@
       "TextbookCreateRequest": {
         "properties": {
           "courseId": {
-            "const": "igcse",
             "default": "igcse",
+            "enum": [
+              "igcse",
+              "iprimary",
+              "ilower-secondary"
+            ],
             "title": "Courseid",
             "type": "string"
           },
@@ -16002,13 +16101,19 @@
       "TutorSessionStartRequest": {
         "properties": {
           "chatScope": {
-            "default": "topic",
-            "enum": [
-              "topic",
-              "subject"
+            "anyOf": [
+              {
+                "enum": [
+                  "topic",
+                  "subject"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Chatscope",
-            "type": "string"
+            "title": "Chatscope"
           },
           "profileRef": {
             "maxLength": 48,
@@ -16845,13 +16950,36 @@
       },
       "UpdateStudentRequest": {
         "properties": {
-          "grade": {
-            "enum": [
-              "Grade 10",
-              "Grade 11"
+          "courseId": {
+            "anyOf": [
+              {
+                "enum": [
+                  "igcse",
+                  "ilower-secondary",
+                  "iprimary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Grade",
-            "type": "string"
+            "title": "Courseid"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Grade 10",
+                  "Grade 11"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
           },
           "id": {
             "format": "uuid",
@@ -16859,9 +16987,16 @@
             "type": "string"
           },
           "level": {
-            "const": "iGCSE",
-            "title": "Level",
-            "type": "string"
+            "anyOf": [
+              {
+                "const": "iGCSE",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
           },
           "name": {
             "maxLength": 160,
@@ -16879,7 +17014,6 @@
               "type": "string"
             },
             "maxItems": 6,
-            "minItems": 1,
             "title": "Progression",
             "type": "array"
           },
@@ -16888,28 +17022,30 @@
               "type": "string"
             },
             "maxItems": 8,
-            "minItems": 1,
             "title": "Subjects",
             "type": "array"
           },
           "term": {
-            "enum": [
-              "Term1",
-              "Term2",
-              "Term3"
+            "anyOf": [
+              {
+                "enum": [
+                  "Term1",
+                  "Term2",
+                  "Term3"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Term",
-            "type": "string"
+            "title": "Term"
           }
         },
         "required": [
           "id",
           "name",
           "parentId",
-          "level",
-          "grade",
-          "term",
-          "progression",
           "subjects"
         ],
         "title": "UpdateStudentRequest",
@@ -18124,6 +18260,187 @@
         "summary": "Costs",
         "tags": [
           "student commerce"
+        ]
+      }
+    },
+    "/api/v1/admin/course-readiness/{course_id}/{subject_id}": {
+      "get": {
+        "operationId": "course_readiness_api_v1_admin_course_readiness__course_id___subject_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "title": "Subject Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Course Readiness",
+        "tags": [
+          "curriculum"
+        ]
+      }
+    },
+    "/api/v1/admin/course-subjects/{course_id}/{subject_id}": {
+      "post": {
+        "operationId": "offer_subject_api_v1_admin_course_subjects__course_id___subject_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "course_id",
+            "required": true,
+            "schema": {
+              "title": "Course Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "title": "Subject Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Offer Subject",
+        "tags": [
+          "curriculum"
         ]
       }
     },
@@ -38957,6 +39274,84 @@
         "summary": "Save Avatar",
         "tags": [
           "student avatar"
+        ]
+      }
+    },
+    "/api/v1/student/course-topics": {
+      "get": {
+        "operationId": "student_course_topics_api_v1_student_course_topics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "subjectId",
+            "required": true,
+            "schema": {
+              "title": "Subjectid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoverageDiagnosticResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Student Course Topics",
+        "tags": [
+          "curriculum"
         ]
       }
     },

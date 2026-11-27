@@ -13,8 +13,9 @@ class AssessmentMode(StrEnum):
 class BlueprintCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     subjectId: str
-    grade: Literal[10, 11]
-    term: Literal[1, 2, 3]
+    courseId: str = "igcse"
+    grade: Literal[10, 11] | None = None
+    term: Literal[1, 2, 3] | None = None
     mode: Literal["mock"] = "mock"
     targetMarks: int = Field(gt=0, le=300)
     durationMinutes: int = Field(gt=0, le=300)
@@ -39,6 +40,7 @@ class AssessmentStart(BaseModel):
     subjectId: str
     blueprintId: uuid.UUID | None = None
     paperId: uuid.UUID | None = None
+    topicRefs: list[str] = Field(default_factory=list, max_length=100)
 
 class AnswerSave(BaseModel):
     questionId: uuid.UUID

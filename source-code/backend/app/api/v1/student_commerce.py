@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session, aliased
 
 from app.database import get_db
 from app.errors import DomainError
-from app.models import AIInvocation, AIProviderAttempt, AuditEvent, StudentCoinEvent, StudentFeatureAudience, StudentRollout, StudentSubject, User
+from app.models import AIInvocation, AIProviderAttempt, AuditEvent, StudentCoinEvent, StudentFeatureAudience, StudentProfile, StudentRollout, StudentSubject, User
 from app.permissions import require_csrf_roles, require_roles
 from app.security import Principal
-from app.services import student_coins, student_rollout
+from app.services import course_enrolment, student_coins, student_rollout
 
 router = APIRouter(tags=["student commerce"])
 DB = Annotated[Session, Depends(get_db)]
@@ -48,15 +48,16 @@ class FeatureAudience(BaseModel):
 def account_directory(db: DB, principal: Staff):
     subject_count = select(func.count()).select_from(StudentSubject).where(
         StudentSubject.student_id == User.id).correlate(User).scalar_subquery()
-    query = select(User, subject_count)
+    query = select(User, StudentProfile.course_id, subject_count).outerjoin(
+        StudentProfile, StudentProfile.student_id == User.id)
     if principal.user.role == "operator":
         query = query.where(User.role.in_(("parent", "student")))
     return [
         {"ref": user.public_ref, "name": user.display_name, "username": user.username,
          "role": user.role, "active": user.is_active, "lastLoginAt": user.last_login_at,
-         "course": "iGCSE" if user.role == "student" else None,
+         "course": course_enrolment.COURSES.get(course_id) if user.role == "student" else None,
          "subjectCount": count}
-        for user, count in db.execute(query.order_by(User.display_name, User.username))
+        for user, course_id, count in db.execute(query.order_by(User.display_name, User.username))
     ]
 
 

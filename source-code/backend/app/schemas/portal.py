@@ -23,6 +23,7 @@ class StudentTutorReleaseResponse(BaseModel):
 
 
 class StudentResponse(BaseModel):
+    courseId: str | None = None
     avatar: StudentAvatarConfig | None = None
     id: str
     username: str
@@ -66,6 +67,8 @@ class ProgressionPairResponse(BaseModel):
 
 
 class PortalCatalogResponse(BaseModel):
+    courseOnlyEnrolment: bool = False
+    courseSubjects: dict[str, list[str]] = Field(default_factory=dict)
     courses: list[str]
     activeCourses: list[str]
     grades: list[str]

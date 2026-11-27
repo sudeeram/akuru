@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class TextbookCreateRequest(BaseModel):
-    courseId: Literal["igcse"] = "igcse"
+    courseId: Literal["igcse", "iprimary", "ilower-secondary"] = "igcse"
     subjectId: str = Field(min_length=1, max_length=32)
     title: str = Field(min_length=1, max_length=240)
     edition: str = Field(min_length=1, max_length=80)

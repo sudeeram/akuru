@@ -39,9 +39,9 @@ def test_explicit_topic_change_ignores_old_retrieval_context_and_context_is_boun
         assert conversation.resolve('What does that mean?', history + [turn('assistant', 'Please clarify.', answerBasis=basis)])[1] == 'direct'
 
 
-def test_request_schema_preserves_legacy_default_and_rejects_unknown_scope():
+def test_request_schema_allows_implicit_scope_and_rejects_unknown_scope():
     payload = dict(subjectId='biology', profileRef='profile_test', requestKey='request_test')
-    assert TutorSessionStartRequest(**payload).chatScope == 'topic'
+    assert TutorSessionStartRequest(**payload).chatScope is None
     assert TutorSessionStartRequest(**payload, chatScope='subject').topicRef is None
     with pytest.raises(ValueError): TutorSessionStartRequest(**payload, chatScope='everything')
 
@@ -146,3 +146,34 @@ def test_subject_search_crosses_topics_but_topic_search_and_withdrawal_fail_clos
     db.query(CurriculumPlanTopic).filter_by(plan_id=plan.id,topic_id=second.id).delete(); db.commit()
     assert client.get(endpoint+'/sources/'+citations[0]['citationRef']).status_code==404
     assert client.post(endpoint+'/sources/search',headers=headers,json=query).json()['citations']==[]
+
+@pytest.mark.integration
+def test_retirement_preserves_topic_history_and_starts_subject_chat(auth_client, monkeypatch):
+    from app.services import tutor_sessions
+    from test_tutor_past_papers import _ready, _login_student
+
+    client, _, _, _, student, topic, _, _, settings = _ready(auth_client, monkeypatch)
+    headers, ref = _login_student(client, student, topic)
+    endpoint = f"/api/v1/tutoring/sessions/{ref}"
+    turn = {"content": "What is evaporation?", "modality": "text", "requestKey": uuid.uuid4().hex}
+    saved = client.post(f"{endpoint}/turns", headers=headers, json=turn)
+    assert saved.status_code == 200, saved.text
+
+    settings.tutor_subject_chat_only = True
+    monkeypatch.setattr(tutor_sessions, "get_settings", lambda: settings)
+    blocked = client.post(f"{endpoint}/turns", headers=headers, json={**turn, "requestKey": uuid.uuid4().hex})
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "tutor_topic_chat_retired"
+    history = client.get("/api/v1/tutoring/sessions").json()["sessions"][0]
+    assert history["chatScope"] == "topic" and history["turns"][0]["content"] == turn["content"]
+    assert client.post(f"{endpoint}/end", headers=headers, json={"requestKey": uuid.uuid4().hex}).status_code == 200
+
+    payload = {"subjectId": "chemistry", "profileRef": history["currentTutor"]["profileRef"],
+               "requestKey": uuid.uuid4().hex}
+    rejected = client.post("/api/v1/tutoring/sessions", headers=headers,
+                           json={**payload, "chatScope": "topic", "topicRef": topic.public_ref})
+    assert rejected.status_code == 422 and rejected.json()["error"]["code"] == "tutor_topic_chat_retired"
+    started = client.post("/api/v1/tutoring/sessions", headers=headers, json=payload)
+    assert started.status_code == 201, started.text
+    assert started.json()["chatScope"] == "subject"
+    assert started.json()["activeTopic"]["topicRef"] == topic.public_ref

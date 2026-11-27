@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.errors import DomainError
+from app.services import course_enrolment
 from app.models import (
     Document, DocumentBlock, DocumentPage, ExaminerCommentVersion, MarkSchemeEntryVersion,
     OfficialMaterialVersion, OfficialQuestionTopicMapping, OfficialQuestionVersion, RetrievalChunk,
@@ -44,7 +45,7 @@ def _topic_evidence(db: Session, settings: Settings, student_id: uuid.UUID, subj
         ).join(TextbookTopic, TextbookTopic.id == RetrievalChunk.topic_id
         ).join(TextbookGroup, TextbookGroup.id == RetrievalChunk.group_id
         ).join(Textbook, Textbook.id == TextbookTopic.textbook_id).where(
-        RetrievalChunk.status == "active", RetrievalChunk.course_id == "igcse",
+        RetrievalChunk.status == "active", RetrievalChunk.course_id == course_enrolment.current_course(db, student_id),
         RetrievalChunk.subject_id == subject_id, RetrievalChunk.topic_id.in_(topics),
         Textbook.status == "published", TextbookTopic.status == "published",
         or_(
@@ -175,7 +176,8 @@ def evidence(db: Session, principal: Principal, settings: Settings, chunk_id: uu
     if not chunk or chunk.status != "active":
         raise DomainError("evidence_not_found", "Evidence not found.", 404)
     topics = authorize_student(db, principal, student_id, chunk.subject_id)
-    if not chunk.topic_id or chunk.topic_id not in topics:
+    if (not chunk.topic_id or chunk.topic_id not in topics
+            or chunk.course_id != course_enrolment.current_course(db, student_id)):
         raise DomainError("evidence_not_found", "Evidence not found.", 404)
     document = db.get(Document, chunk.document_id)
     topic = db.get(TextbookTopic, chunk.topic_id) if chunk.topic_id else None

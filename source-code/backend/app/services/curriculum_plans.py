@@ -9,6 +9,7 @@ from app.models import (AssessmentCurriculumSnapshot, AuditEvent, CurriculumPlan
 from app.schemas.curriculum_plans import (CoverageDiagnosticResponse, CurriculumPlanResponse, PlanChangeResponse,
     PlanPeriod, PlanTopicGroupResponse, PlanTopicResponse, QuestionPoolDiagnosticResponse, SavePlanRequest)
 from app.security import Principal
+from app.services import course_enrolment
 
 PERIODS = tuple((g, t) for g in (10, 11) for t in (1, 2, 3))
 
@@ -72,6 +73,8 @@ def get_plan(db: Session, subject_id: str):
     return _topic_response(db, _plan(db, subject_id), book)
 
 def create_next_draft(db: Session, principal: Principal, subject_id: str):
+    if course_enrolment.enabled():
+        raise DomainError("legacy_coverage_read_only", "Grade and Term plans are historical records.", 409)
     book = _book(db, subject_id)
     if not book: raise DomainError("topic_textbook_required", "Publish the logical textbook structure before creating topic coverage.", 409)
     current = _plan(db, subject_id)
@@ -86,6 +89,8 @@ def create_next_draft(db: Session, principal: Principal, subject_id: str):
     db.commit(); db.refresh(plan); return _topic_response(db, plan, book)
 
 def save_plan(db: Session, principal: Principal, subject_id: str, payload: SavePlanRequest):
+    if course_enrolment.enabled():
+        raise DomainError("legacy_coverage_read_only", "Grade and Term plans are historical records.", 409)
     book = _book(db, subject_id)
     if not book: raise DomainError("topic_textbook_required", "Publish the logical textbook structure before configuring coverage.", 409)
     plan = _plan(db, subject_id)
@@ -102,6 +107,8 @@ def save_plan(db: Session, principal: Principal, subject_id: str, payload: SaveP
     db.commit(); db.refresh(plan); return _topic_response(db, plan, book)
 
 def publish_plan(db: Session, principal: Principal, subject_id: str, confirmation):
+    if course_enrolment.enabled():
+        raise DomainError("legacy_coverage_read_only", "Grade and Term plans are historical records.", 409)
     plan = _plan(db, subject_id)
     if not plan or plan.status != "draft": raise DomainError("curriculum_draft_required", "Create and save a curriculum-plan draft first.", 409)
     if not confirmation.confirmSubject or not confirmation.confirmTextbook: raise DomainError("curriculum_confirmation_required", "Confirm subject and textbook before publishing.", 422)
@@ -117,7 +124,42 @@ def publish_plan(db: Session, principal: Principal, subject_id: str, confirmatio
     db.add(AuditEvent(actor_id=principal.user.id, action="curriculum_plan.published", target_type="curriculum_plan", target_id=str(plan.id), event_data={"subjectId": subject_id, "versionNumber": plan.version_number}))
     db.commit(); db.refresh(plan); return _topic_response(db, plan, book)
 
+def published_course_topics(db, course_id, subject_id):
+    return db.execute(select(TextbookTopic, TextbookGroup).join(
+        TextbookGroup, TextbookGroup.id == TextbookTopic.group_id).join(
+        Textbook, Textbook.id == TextbookTopic.textbook_id).join(
+        TextbookTopicContentVersion,
+        TextbookTopicContentVersion.topic_id == TextbookTopic.id
+    ).where(
+        Textbook.course_id == course_id, Textbook.subject_id == subject_id,
+        Textbook.status == "published", Textbook.archived_at.is_(None),
+        TextbookGroup.status == "published",
+        TextbookTopic.course_id == course_id, TextbookTopic.subject_id == subject_id,
+        TextbookTopic.status == "published", TextbookTopicContentVersion.status == "published",
+    ).order_by(Textbook.title, TextbookGroup.sequence, TextbookTopic.sequence)).all()
+
+
+def course_coverage(db, student_id, subject_id):
+    course_id = course_enrolment.current_course(db, student_id)
+    if not course_id:
+        return CoverageDiagnosticResponse(status="missing_course", message="Assign the student to a course.")
+    if not course_enrolment.can_access(db, student_id, course_id, subject_id):
+        raise DomainError("student_subject_not_enrolled", "The student is not enrolled in this course subject.", 409)
+    topics = published_course_topics(db, course_id, subject_id)
+    return CoverageDiagnosticResponse(
+        courseId=course_id, status="ready" if topics else "missing_coverage",
+        message="Published course topics are available." if topics else "Publish textbook topics for this course subject.",
+        coveredTopics=[_topic_out(topic, group) for topic, group in topics],
+    )
+
+
 def student_coverage(db: Session, student_id: uuid.UUID, subject_id: str):
+    if course_enrolment.enabled():
+        return course_coverage(db, student_id, subject_id)
+    return legacy_student_coverage(db, student_id, subject_id)
+
+
+def legacy_student_coverage(db: Session, student_id: uuid.UUID, subject_id: str):
     if not db.get(StudentSubject, {"student_id": student_id, "subject_id": subject_id}): raise DomainError("student_subject_not_enrolled", "The student is not enrolled in this subject.", 409)
     progress = db.scalars(select(StudentProgression).where(StudentProgression.student_id == student_id, StudentProgression.course_id == "igcse").order_by(StudentProgression.grade, StudentProgression.term)).all(); current = next((r for r in progress if r.is_current), None)
     if not current: return CoverageDiagnosticResponse(status="missing_progression", message="Configure the student's current Grade and Term.")
@@ -134,6 +176,15 @@ def snapshot(db: Session, assessment_ref: str, student_id: uuid.UUID, subject_id
     if existing: return existing
     coverage = student_coverage(db, student_id, subject_id)
     if coverage.status != "ready": raise DomainError("assessment_coverage_not_ready", coverage.message, 409, [{"missingPeriods": coverage.missingPeriods}])
+    if course_enrolment.enabled():
+        topic_ids = [str(topic_id) for topic_id in db.scalars(select(TextbookTopic.id).where(
+            TextbookTopic.public_ref.in_([topic.topicRef for topic in coverage.coveredTopics])))]
+        row = AssessmentCurriculumSnapshot(assessment_ref=assessment_ref, student_id=student_id,
+            course_id=coverage.courseId, subject_id=subject_id, covered_topic_ids=topic_ids,
+            progression_periods=[])
+        db.add(row)
+        db.commit()
+        return row
     plan = _plan(db, subject_id, ("published",)); progress = db.scalars(select(StudentProgression).where(StudentProgression.student_id == student_id).order_by(StudentProgression.grade, StudentProgression.term)).all(); current = next(r for r in progress if r.is_current)
     topic_ids = [str(x) for x in db.scalars(select(TextbookTopic.id).where(TextbookTopic.public_ref.in_([t.topicRef for t in coverage.coveredTopics]))).all()] if coverage.coveredTopics else []
     row = AssessmentCurriculumSnapshot(assessment_ref=assessment_ref, student_id=student_id, plan_id=plan.id, course_id="igcse", subject_id=subject_id, grade=current.grade, term=current.term, covered_topic_ids=topic_ids, progression_periods=[{"grade":r.grade,"term":r.term} for r in progress if (r.grade,r.term)<=(current.grade,current.term)])
@@ -143,7 +194,7 @@ def question_pool_diagnostic(db: Session, student_id: uuid.UUID, subject_id: str
     coverage = student_coverage(db, student_id, subject_id)
     if coverage.status != "ready": return QuestionPoolDiagnosticResponse(status=coverage.status, message=coverage.message, planVersion=coverage.planVersion, requestedQuestionCount=requested_question_count, requestedMarks=requested_marks, shortageQuestionCount=requested_question_count, shortageMarks=requested_marks)
     covered_refs={row.topicRef for row in coverage.coveredTopics}; covered=set(db.scalars(select(TextbookTopic.id).where(TextbookTopic.public_ref.in_(covered_refs))).all())
-    questions=db.scalars(select(OfficialQuestionVersion).join(OfficialMaterialVersion).where(OfficialMaterialVersion.course_id=="igcse",OfficialMaterialVersion.subject_id==subject_id,OfficialMaterialVersion.kind=="past_paper",OfficialMaterialVersion.status=="published",OfficialQuestionVersion.mapping_status=="confirmed")).all(); eligible=[]; missing=set()
+    questions=db.scalars(select(OfficialQuestionVersion).join(OfficialMaterialVersion).where(OfficialMaterialVersion.course_id==course_enrolment.current_course(db, student_id),OfficialMaterialVersion.subject_id==subject_id,OfficialMaterialVersion.kind=="past_paper",OfficialMaterialVersion.status=="published",OfficialQuestionVersion.mapping_status=="confirmed")).all(); eligible=[]; missing=set()
     for question in questions:
         rows=db.scalars(select(OfficialQuestionTopicMapping).where(OfficialQuestionTopicMapping.question_version_id==question.id,OfficialQuestionTopicMapping.status=="confirmed")).all(); required={row.topic_id for row in rows if row.required}
         if required and required.issubset(covered): eligible.append(question)

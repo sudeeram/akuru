@@ -145,6 +145,7 @@ class StudentProfile(TimestampMixin, Base):
     __tablename__ = "student_profiles"
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     parent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    course_id: Mapped[str | None] = mapped_column(ForeignKey("courses.id", ondelete="RESTRICT"))
     avatar_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
@@ -200,6 +201,12 @@ class Subject(Base):
     __tablename__ = "subjects"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
+
+
+class CourseSubject(Base):
+    __tablename__ = "course_subjects"
+    course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="RESTRICT"), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="RESTRICT"), primary_key=True)
 
 
 class StudentProgression(TimestampMixin, Base):
@@ -1195,11 +1202,11 @@ class AssessmentCurriculumSnapshot(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     assessment_ref: Mapped[str] = mapped_column(String(120), unique=True)
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="RESTRICT"), index=True)
-    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("curriculum_plans.id", ondelete="RESTRICT"))
+    plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("curriculum_plans.id", ondelete="RESTRICT"))
     course_id: Mapped[str] = mapped_column(String(32))
     subject_id: Mapped[str] = mapped_column(String(32))
-    grade: Mapped[int] = mapped_column(Integer)
-    term: Mapped[int] = mapped_column(Integer)
+    grade: Mapped[int | None] = mapped_column(Integer)
+    term: Mapped[int | None] = mapped_column(Integer)
     covered_topic_ids: Mapped[list] = mapped_column(JSON)
     progression_periods: Mapped[list] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -1402,8 +1409,8 @@ class AssessmentBlueprint(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(160))
     course_id: Mapped[str] = mapped_column(ForeignKey("courses.id", ondelete="RESTRICT"), index=True)
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="RESTRICT"), index=True)
-    grade: Mapped[int] = mapped_column(Integer)
-    term: Mapped[int] = mapped_column(Integer)
+    grade: Mapped[int | None] = mapped_column(Integer)
+    term: Mapped[int | None] = mapped_column(Integer)
     mode: Mapped[str] = mapped_column(String(24))
     target_marks: Mapped[int] = mapped_column(Integer)
     duration_minutes: Mapped[int] = mapped_column(Integer)
@@ -1414,7 +1421,7 @@ class AssessmentBlueprint(TimestampMixin, Base):
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (
-        CheckConstraint("grade IN (10, 11) AND term IN (1, 2, 3)", name="ck_assessment_blueprint_period"),
+        CheckConstraint("(grade IS NULL AND term IS NULL) OR (grade IS NOT NULL AND term IS NOT NULL AND grade IN (10, 11) AND term IN (1, 2, 3))", name="ck_assessment_blueprint_period"),
         CheckConstraint("mode IN ('practice','official_paper','mock')", name="ck_assessment_blueprint_mode"),
         CheckConstraint("target_marks > 0 AND duration_minutes > 0 AND question_count > 0", name="ck_assessment_blueprint_values"),
         CheckConstraint("status IN ('draft','published','retired')", name="ck_assessment_blueprint_status"),

@@ -1,4 +1,5 @@
 'use client';
+import { courseOptions } from '@/lib/course-enrolment';
 import { ReviewBadge, StatusBadge } from '@/components/portal/badges';
 import { AdvancedPanel, EditorDrawer } from '@/components/portal/workspace';
 import { useWorkspaceSearch } from '@/lib/use-workspace-search';
@@ -56,6 +57,7 @@ import { PreparedTextbookImport } from './prepared-textbook-import';
 
 type Props = {
   subjects: Subject[];
+  catalogue: { courseOnlyEnrolment?: boolean; courseSubjects?: Record<string, string[]> };
   students: Student[];
   notify: (message: string) => void;
   refreshPortal: () => Promise<void>;
@@ -663,6 +665,7 @@ function VisualAssetCard({
 
 export function TextbookStructureAdmin({
   subjects,
+  catalogue,
   students,
   notify,
   refreshPortal,
@@ -691,6 +694,7 @@ export function TextbookStructureAdmin({
   const [qualityReport, setQualityReport] = useState<Awaited<
     ReturnType<typeof getTopicQualityReport>
   > | null>(null);
+  const [courseId, setCourseId] = useState<'igcse' | 'iprimary' | 'ilower-secondary'>('igcse');
   const [subjectId, setSubjectId] = useState(subjects[0]?.id || 'chemistry');
   const [title, setTitle] = useState(''),
     [edition, setEdition] = useState(''),
@@ -1083,7 +1087,7 @@ export function TextbookStructureAdmin({
               setError('');
               try {
                 const result = await createTextbookStructure({
-                  courseId: 'igcse',
+                  courseId,
                   subjectId,
                   title,
                   edition,
@@ -1101,11 +1105,17 @@ export function TextbookStructureAdmin({
             }}
           >
             <div className="two-cols">
+              {catalogue.courseOnlyEnrolment && <Picker label="Course" value={courseId}
+                options={courseOptions} onChange={(value) => {
+                  const course = value as typeof courseId;
+                  setCourseId(course);
+                  setSubjectId(catalogue.courseSubjects?.[course]?.[0] ?? '');
+                }} />}
               <Picker
                 label="Subject"
                 value={subjectId}
                 onChange={setSubjectId}
-                options={subjects.map((s) => ({ value: s.id, label: s.name }))}
+                options={subjects.filter((item) => !catalogue.courseOnlyEnrolment || catalogue.courseSubjects?.[courseId]?.includes(item.id)).map((s) => ({ value: s.id, label: s.name }))}
               />
               <Picker
                 label="Structure label"
@@ -1350,7 +1360,7 @@ export function TextbookStructureAdmin({
                         {group.code} · {group.title}
                       </h3>
                       <small>
-                        {group.status} · Owned by iGCSE{' '}
+                        {group.status} · Owned by {courseOptions.find((item) => item.value === book.courseId)?.label}{' '}
                         {subjects.find((item) => item.id === book.subjectId)
                           ?.name || book.subjectId}
                       </small>

@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import Settings
+from app.config import Settings, get_settings
 from app.errors import DomainError
 from app.models import (
     AuditEvent, Subject, TextbookGroup, TextbookTopic, TutorProfile, TutorProfileVersion,
@@ -52,7 +52,7 @@ def _eligible_topic(db: Session, student_id: uuid.UUID, subject_id: str, topic_r
     coverage = curriculum_plans.student_coverage(db, student_id, subject_id)
     if coverage.status != "ready": raise DomainError("tutor_coverage_not_ready", coverage.message, 409)
     if topic_ref not in {item.topicRef for item in coverage.coveredTopics}:
-        raise DomainError("tutor_topic_not_eligible", "Choose a published topic covered for the current Grade and Term.", 422)
+        raise DomainError("tutor_topic_not_eligible", "Choose a published topic available in your enrolled subject.", 422)
     topic = db.scalar(select(TextbookTopic).where(TextbookTopic.public_ref == topic_ref,
         TextbookTopic.subject_id == subject_id, TextbookTopic.status == "published"))
     if not topic: raise DomainError("tutor_topic_not_eligible", "Choose an eligible topic in this subject.", 422)
@@ -97,6 +97,8 @@ def _owned_session(db: Session, student_id: uuid.UUID, session_ref: str, *, lock
 def _require_active(row: TutorSession) -> None:
     if row.status != "active":
         raise DomainError("tutor_session_ended", "This tutor session has ended.", 409)
+    if row.chat_scope == "topic" and get_settings().tutor_subject_chat_only:
+        raise DomainError("tutor_topic_chat_retired", "Topic chat is read-only. End this conversation to start Subject chat.", 409)
 
 
 def _topic_response(db: Session, topic: TextbookTopic) -> PlanTopicResponse:
@@ -166,9 +168,12 @@ def start(db: Session, settings: Settings, principal: Principal, payload) -> Tut
     if active:
         raise DomainError("tutor_session_already_active", "End your current tutor session before starting another.", 409)
     _, version = _owned_profile(db, principal.user.id, payload.profileRef)
-    if payload.chatScope == "topic" and not payload.topicRef:
+    chat_scope = payload.chatScope or ("subject" if settings.tutor_subject_chat_only else "topic")
+    if settings.tutor_subject_chat_only and chat_scope == "topic":
+        raise DomainError("tutor_topic_chat_retired", "Start a Subject chat to study this subject.", 422)
+    if chat_scope == "topic" and not payload.topicRef:
         raise DomainError("tutor_topic_required", "Select a topic for Topic chat.", 422)
-    if payload.chatScope == "subject":
+    if chat_scope == "subject":
         choice = next((item for item in options(db, principal.user.id, settings).subjects
                        if item.id == payload.subjectId), None)
         if not choice or not choice.topics:
@@ -181,7 +186,7 @@ def start(db: Session, settings: Settings, principal: Principal, payload) -> Tut
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TEXT,
                          payload.subjectId, "tutor_text", topic_id=topic.id)
     row = TutorSession(public_ref=f"tutor_session_{uuid.uuid4().hex}", student_id=principal.user.id,
-                       subject_id=payload.subjectId, active_topic_id=topic.id, chat_scope=payload.chatScope,
+                       subject_id=payload.subjectId, active_topic_id=topic.id, chat_scope=chat_scope,
                        current_profile_version_id=version.id, start_request_key=payload.requestKey)
     db.add(row)
     try:

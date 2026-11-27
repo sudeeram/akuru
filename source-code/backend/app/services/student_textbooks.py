@@ -15,12 +15,13 @@ from app.schemas.student_textbooks import (StudentTextbook, StudentTextbookGroup
     StudentTextbookTopic, StudentTextbookTopicContent, StudentTextbookVisual)
 from app.security import Principal
 from app.storage import ObjectStorage
+from app.services import course_enrolment
 
 
 def _released(db: Session, principal: Principal, book_ref: str, topic_ref: str | None = None):
     book = db.scalar(select(Textbook).where(Textbook.public_ref == book_ref,
                                             Textbook.archived_at.is_(None)))
-    if not book or not db.get(StudentSubject, (principal.user.id, book.subject_id)):
+    if not book or not course_enrolment.can_access(db, principal.user.id, book.course_id, book.subject_id):
         raise DomainError("textbook_not_available", "This textbook is not available in your subjects.", 404)
     structure = db.scalar(select(TextbookStructureVersion).where(
         TextbookStructureVersion.textbook_id == book.id).order_by(
@@ -42,15 +43,18 @@ def _released(db: Session, principal: Principal, book_ref: str, topic_ref: str |
 
 
 def list_books(db: Session, principal: Principal) -> StudentTextbookList:
+    course_id = course_enrolment.current_course(db, principal.user.id)
     subject_ids = db.scalars(select(StudentSubject.subject_id).where(
         StudentSubject.student_id == principal.user.id)).all()
     if not subject_ids:
         return StudentTextbookList(textbooks=[])
-    books = db.scalars(select(Textbook).where(Textbook.subject_id.in_(subject_ids),
+    books = db.scalars(select(Textbook).where(Textbook.course_id == course_id, Textbook.subject_id.in_(subject_ids),
                                               Textbook.archived_at.is_(None)).order_by(
         Textbook.subject_id, Textbook.title, Textbook.edition)).all()
     result = []
     for book in books:
+        if not course_enrolment.can_access(db, principal.user.id, book.course_id, book.subject_id):
+            continue
         structure = db.scalar(select(TextbookStructureVersion).where(
             TextbookStructureVersion.textbook_id == book.id).order_by(
             TextbookStructureVersion.version_number.desc()))

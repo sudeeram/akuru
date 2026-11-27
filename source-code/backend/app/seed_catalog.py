@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 
 from app.database import engine
-from app.models import Course, Subject, TutorAvatar, TutorVoicePreset
+from app.models import Course, CourseSubject, Subject, TutorAvatar, TutorVoicePreset
 
 
 COURSES = (
@@ -53,6 +53,11 @@ def seed(session: Session) -> None:
         _upsert(session, Course, "id", values)
     for values in SUBJECTS:
         _upsert(session, Subject, "id", values)
+    session.flush()
+    for values in SUBJECTS:
+        key = ("igcse", values["id"])
+        if session.get(CourseSubject, key) is None:
+            session.add(CourseSubject(course_id=key[0], subject_id=key[1]))
     for values in TUTOR_AVATARS:
         _upsert(session, TutorAvatar, "code", values)
     for values in TUTOR_VOICES:

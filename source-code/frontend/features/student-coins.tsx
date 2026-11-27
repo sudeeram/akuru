@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 import { api, errorMessage, type State } from '@/api';
+import { courseOptions } from '@/lib/course-enrolment';
 import { Button } from '@/components/ui/button';
 import { FilterToolbar } from '@/components/portal/workspace';
 import { AccountTablePagination, useAccountTablePagination } from '@/components/portal/account-table-pagination';
@@ -82,10 +83,11 @@ export function StudentCoinIndicator({ wallet }: { wallet: Wallet }) {
   );
 }
 
-export function StaffCoinWorkspace({ actor, admin, accountsOnly = false }: {
+export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalogue }: {
   actor: string;
   admin: boolean;
   accountsOnly?: boolean;
+  catalogue?: State['catalog'];
 }) {
   const client = useQueryClient();
   const [selection, setSelection] = useState('');
@@ -98,6 +100,7 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false }: {
   const [temporaryPassword, setTemporaryPassword] = useState('');
   const [allocationId, setAllocationId] = useState(() => crypto.randomUUID());
   const [createRole, setCreateRole] = useState('parent');
+  const [familyCourse, setFamilyCourse] = useState('igcse');
   const [costFilters, setCostFilters] = useState('');
   const key = ['staff-coins', actor];
   const learners = useQuery({
@@ -286,8 +289,10 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false }: {
           role: createRole, name: form.get('name'), username: form.get('username'), password: form.get('password'),
           ...(createRole === 'student' ? {
             parentId: form.get('parentId'), subjects: form.getAll('subjects'),
-            level: 'iGCSE', grade, term: `Term${term}`,
-            progression: Array.from({ length: term }, (_, index) => `${grade}|Term${index + 1}`),
+            ...(catalogue?.courseOnlyEnrolment ? { courseId: familyCourse } : {
+              level: 'iGCSE', grade, term: `Term${term}`,
+              progression: Array.from({ length: term }, (_, index) => `${grade}|Term${index + 1}`),
+            }),
           } : {}),
         });
       }, 'Account created.')}>
@@ -303,10 +308,16 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false }: {
             {learners.data?.filter((learner) => learner.role === 'parent').map((learner) =>
               <option key={learner.ref} value={learner.id}>{learner.name}</option>)}
           </select></label>
+          {catalogue?.courseOnlyEnrolment ? (
+            <label>Course<select value={familyCourse} onChange={(event) => setFamilyCourse(event.target.value)}>
+              {courseOptions.map((course) => <option key={course.value} value={course.value}>{course.label}</option>)}
+            </select></label>
+          ) : <>
             <label>Grade<select name="grade"><option>Grade 10</option><option>Grade 11</option></select></label>
             <label>Term<select name="term"><option>1</option><option>2</option><option>3</option></select></label>
-          <label>Enrolled subjects<select name="subjects" required multiple size={4}>
-            {Object.entries({ english: 'English', maths: 'Maths', ict: 'ICT', biology: 'Biology', chemistry: 'Chemistry', physics: 'Physics', french: 'French', 'human-biology': 'Human Biology' }).map(([id, name]) =>
+          </>}
+          <label>Enrolled subjects<select key={familyCourse} name="subjects" disabled={catalogue?.courseOnlyEnrolment && !catalogue.courseSubjects?.[familyCourse]?.length} required multiple size={4}>
+            {Object.entries({ english: 'English', maths: 'Maths', ict: 'ICT', biology: 'Biology', chemistry: 'Chemistry', physics: 'Physics', french: 'French', 'human-biology': 'Human Biology' }).filter(([id]) => !catalogue?.courseOnlyEnrolment || catalogue.courseSubjects?.[familyCourse]?.includes(id)).map(([id, name]) =>
               <option key={id} value={id}>{name}</option>)}
           </select></label>
         </>}

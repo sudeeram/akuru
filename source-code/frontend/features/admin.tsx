@@ -1,5 +1,7 @@
 'use client';
+import { courseOptions, learnerLevel } from '@/lib/course-enrolment';
 import { AccountTablePagination, useAccountTablePagination } from '@/components/portal/account-table-pagination';
+import { CourseReadiness } from './course-readiness';
 import { CreateOperatorAccount, StaffCoinWorkspace } from './student-coins';
 import {
   ExamDocumentWorkflow,
@@ -267,6 +269,7 @@ export function AdminWorkspace(p: Props) {
     [password, setPassword] = useState('');
   const [parentId, setParentId] = useState(''),
     [editId, setEditId] = useState('');
+  const [initialEnrolment, setInitialEnrolment] = useState('');
   const [resetTarget, setResetTarget] = useState<{
     publicRef: string;
     name: string;
@@ -305,6 +308,13 @@ export function AdminWorkspace(p: Props) {
   }).filter(({ event, activity, account, occurredAt, details }) =>
     [activity, account, event.actorName, occurredAt, details, event.occurredAt.slice(0, 10)]
       .join(' ').toLowerCase().includes(securitySearch.trim().toLowerCase()),
+  );
+  const courseOnly = p.data.catalog.courseOnlyEnrolment;
+  const [courseId, setCourseId] = useState('igcse');
+  const [blueprintCourseId, setBlueprintCourseId] = useState('igcse');
+  const [documentCourseId, setDocumentCourseId] = useState('igcse');
+  const courseSubjects = (course: string) => p.data.subjects.filter(
+    (item) => p.data.catalog.courseSubjects?.[course]?.includes(item.id),
   );
   const [grade, setGrade] = useState('Grade 10'),
     [term, setTerm] = useState('Term1'),
@@ -363,7 +373,7 @@ export function AdminWorkspace(p: Props) {
   const [mappingDraft, setMappingDraft] = useState<TopicMapping[]>([]);
   const [coverageSaved, setCoverageSaved] = useState('');
   const coverageDirty =
-    p.view === 'coverage' &&
+    !courseOnly && p.view === 'coverage' &&
     Boolean(curriculumPlan) &&
     JSON.stringify(curriculumPlan?.periods) !== coverageSaved;
   const mappingDirty =
@@ -384,7 +394,7 @@ export function AdminWorkspace(p: Props) {
   const parents = p.data.accounts.filter((a) => a.role === 'parent');
   const accountSearch = filters.q.trim().toLowerCase();
   const filteredStudents = p.data.students.filter((item) =>
-    `${item.name} ${item.username} ${item.grade}`.toLowerCase().includes(accountSearch));
+    `${item.name} ${item.username} ${courseOnly ? item.level : item.grade}`.toLowerCase().includes(accountSearch));
   const filteredParents = parents.filter((item) =>
     `${item.name} ${item.username}`.toLowerCase().includes(accountSearch));
   const accountPagination = useAccountTablePagination(filteredStudents.length + filteredParents.length, accountSearch);
@@ -430,7 +440,8 @@ export function AdminWorkspace(p: Props) {
     (d) => d.subject === subject && d.kind === 'Textbook',
   );
   const papers = p.data.documents.filter(
-    (d) => d.subject === subject && d.kind === 'Past paper' && !d.legacy,
+    (d) => d.subject === subject && d.kind === 'Past paper' && !d.legacy &&
+      (!courseOnly || d.course === courseOptions.find((item) => item.value === documentCourseId)?.label),
   );
   const selectedDocument =
     ['library', 'units'].includes(p.view) && filters.record
@@ -605,7 +616,7 @@ export function AdminWorkspace(p: Props) {
     };
   }, [currentView, docId, p.data.documents]);
   useEffect(() => {
-    if (currentView !== 'coverage') return;
+    if (currentView !== 'coverage' || courseOnly) return;
     let active = true;
     void getCurriculumPlan(subject)
       .then((plan) => {
@@ -623,7 +634,7 @@ export function AdminWorkspace(p: Props) {
     return () => {
       active = false;
     };
-  }, [currentView, subject]);
+  }, [currentView, subject, courseOnly]);
   useEffect(() => {
     if (currentView !== 'questions' || !paperId) return;
     let active = true;
@@ -716,19 +727,35 @@ export function AdminWorkspace(p: Props) {
       if (!changes) throw new Error('There are no unsaved section changes.');
     }, 'All changed sections saved. Review the complete document before publishing the Topic.');
   }
+  function enrolmentDraftKey(
+    name: string, parentId: string, grade: string, term: string,
+    progression: string[], subjects: string[],
+    courseId: string,
+  ) {
+    return JSON.stringify([name, parentId, courseOnly ? [courseId] : [grade, term, [...progression].sort()], [...subjects].sort()]);
+  }
+
+  const accountDirty = editId
+    ? initialEnrolment !== enrolmentDraftKey(name, parentId, grade, term, progression, enrolled, courseId)
+    : Boolean(password || username || name);
+
   function edit(s: Student) {
+    const initialGrade = p.data.catalog.grades.includes(s.grade) ? s.grade : 'Grade 10';
+    const initialTerm = s.term || 'Term1';
+    const initialProgression = (s.progression || [{ grade: s.grade, term: s.term }])
+      .map((period) => `${period.grade}|${period.term}`);
+    setInitialEnrolment(enrolmentDraftKey(
+      s.name, s.parentId, initialGrade, initialTerm, initialProgression, s.subjects, s.courseId || 'igcse',
+    ));
     setAccountOpen(true);
     setEditId(s.id);
     setRole('student');
     setName(s.name);
     setParentId(s.parentId);
-    setGrade(p.data.catalog.grades.includes(s.grade) ? s.grade : 'Grade 10');
-    setTerm(s.term || 'Term1');
-    setProgression(
-      (s.progression || [{ grade: s.grade, term: s.term }]).map(
-        (p) => `${p.grade}|${p.term}`,
-      ),
-    );
+    setCourseId(s.courseId || 'igcse');
+    setGrade(initialGrade);
+    setTerm(initialTerm);
+    setProgression(initialProgression);
     setEnrolled(s.subjects);
   }
   const subjectPicker = (
@@ -799,7 +826,7 @@ export function AdminWorkspace(p: Props) {
               accounts: 'Accounts & enrolments',
               library: 'Exam Documents',
               units: 'Textbooks',
-              coverage: 'Grade & term coverage',
+              coverage: courseOnly ? 'Course content readiness' : 'Grade & term coverage',
               questions: 'Question mapping',
               blueprints: 'Mock paper blueprints',
               'ai-accounts': 'OpenAI account routing',
@@ -813,7 +840,7 @@ export function AdminWorkspace(p: Props) {
             }[p.view] || 'Administration'
           }
         >
-          iGCSE · Grade 10 and Grade 11 · Term1, Term2 and Term3
+          {courseOnly ? 'iPrimary · iLower Secondary · iGCSE' : 'iGCSE · Grade 10 and Grade 11 · Term1, Term2 and Term3'}
         </Heading>
       )}
       {error && (
@@ -939,8 +966,8 @@ export function AdminWorkspace(p: Props) {
                   ],
                   [
                     '/admin/coverage',
-                    '3. Grade & term coverage',
-                    'Choose the published topics included in each term',
+                    courseOnly ? '3. Course content readiness' : '3. Grade & term coverage',
+                    courseOnly ? 'Check published topics by course and subject' : 'Choose the published topics included in each term',
                   ],
                   [
                     '/admin/exam-documents/past-papers',
@@ -977,7 +1004,7 @@ export function AdminWorkspace(p: Props) {
                 if (!open) setPassword('');
               }}
               title={editId ? 'Edit learner enrolment' : 'Create account'}
-              dirty={Boolean(password || username || name)}
+              dirty={accountDirty}
               description="Account access and enrolment changes retain the existing Admin checks."
             >
               <form
@@ -996,7 +1023,7 @@ export function AdminWorkspace(p: Props) {
                               password,
                               role,
                               parentId,
-                              level: 'iGCSE', grade, term, progression,
+                              ...(courseOnly ? { courseId } : { level: 'iGCSE', grade, term, progression }),
                               subjects: enrolled,
                             }
                           : { username, name, password, role },
@@ -1051,15 +1078,16 @@ export function AdminWorkspace(p: Props) {
                     />
                     <Picker
                       label="Course"
-                      value="iGCSE"
-                      onChange={() => {}}
-                      options={options(p.data.catalog.activeCourses)}
+                      value={courseOnly ? courseId : 'iGCSE'}
+                      onChange={(value) => { setCourseId(value); setEnrolled([]); }}
+                      options={courseOnly ? courseOptions : options(p.data.catalog.activeCourses)}
                     />
-                    {gradeTerm}
-                    {progressionPicker}
+                    {!courseOnly && gradeTerm}
+                    {!courseOnly && progressionPicker}
+                    {courseOnly && !courseSubjects(courseId).length && <p>No subjects are offered for this course yet.</p>}
                     <Checks
                       label="Subjects"
-                      items={p.data.subjects}
+                      items={courseOnly ? courseSubjects(courseId) : p.data.subjects}
                       selected={enrolled}
                       change={setEnrolled}
                     />
@@ -1163,7 +1191,7 @@ export function AdminWorkspace(p: Props) {
                             <small>@{item.username}</small>
                           </td>
                           <td>
-                            Student · {item.grade} · {item.term}
+                            Student · {learnerLevel(item, courseOnly)}
                             <br />
                             <small>
                               {item.needsConfiguration
@@ -1386,8 +1414,10 @@ export function AdminWorkspace(p: Props) {
                       api('assessments/admin/blueprints', {
                         name: blueprintName,
                         subjectId: subject,
-                        grade: Number(grade.replace('Grade ', '')),
-                        term: Number(term.replace('Term', '')),
+                        ...(courseOnly ? { courseId: blueprintCourseId } : {
+                          grade: Number(grade.replace('Grade ', '')),
+                          term: Number(term.replace('Term', '')),
+                        }),
                         mode: 'mock',
                         targetMarks: Number(blueprintMarks),
                         durationMinutes: Number(blueprintMinutes),
@@ -1404,7 +1434,16 @@ export function AdminWorkspace(p: Props) {
                   );
                 }}
               >
-                {subjectPicker}{gradeTerm}
+                {courseOnly ? (
+                  <>
+                    <Picker label="Course" value={blueprintCourseId} onChange={(value) => {
+                      setBlueprintCourseId(value);
+                      setSubject(courseSubjects(value)[0]?.id || '');
+                    }} options={courseOptions} />
+                    <Picker label="Subject" value={subject} onChange={setSubject}
+                      options={courseSubjects(blueprintCourseId).map((item) => ({ value: item.id, label: item.name }))} />
+                  </>
+                ) : <>{subjectPicker}{gradeTerm}</>}
                 <Field
                   label="Blueprint name"
                   value={blueprintName}
@@ -1454,7 +1493,7 @@ export function AdminWorkspace(p: Props) {
                         (item) => item.id === blueprint.subjectId,
                       )?.name
                     }{' '}
-                    · Grade {blueprint.grade} · Term{blueprint.term}
+                    · {courseOnly ? courseOptions.find((item) => item.value === blueprint.courseId)?.label : `Grade ${blueprint.grade} · Term${blueprint.term}`}
                   </p>
                   <p>
                     {blueprint.questionCount} questions ·{' '}
@@ -1473,7 +1512,14 @@ export function AdminWorkspace(p: Props) {
                 <AdvancedPanel title="Upload an exam document">
                   <section className="panel stack">
                     <h2>Upload a learning document</h2>
-                    {subjectPicker}
+                    {courseOnly ? (
+                      <>
+                        <Picker label="Course" value={documentCourseId} options={courseOptions}
+                          onChange={(value) => { setDocumentCourseId(value); setPaperId(''); setSubject(courseSubjects(value)[0]?.id || ''); }} />
+                        <Picker label="Subject" value={subject} onChange={setSubject}
+                          options={courseSubjects(documentCourseId).map((item) => ({ value: item.id, label: item.name }))} />
+                      </>
+                    ) : subjectPicker}
                     <Picker
                       label="Document type"
                       value={kind}
@@ -1563,7 +1609,7 @@ export function AdminWorkspace(p: Props) {
                             void run(
                               () =>
                                 uploadLearningDocument(f, {
-                                  courseId: 'igcse',
+                                  courseId: courseOnly ? documentCourseId : 'igcse',
                                   subjectId: subject,
                                   kind: documentKinds[
                                     kind as keyof typeof documentKinds
@@ -3208,13 +3254,15 @@ export function AdminWorkspace(p: Props) {
           <TextbookStructureAdmin
             subjects={p.data.subjects}
             students={p.data.students}
+            catalogue={p.data.catalog}
             notify={p.notify}
             refreshPortal={p.refresh}
             pathname={p.pathname}
             navigate={p.navigate}
           />
         )}
-        {p.view === 'coverage' && (
+        {p.view === 'coverage' && courseOnly && <CourseReadiness data={p.data} refresh={p.refresh} />}
+        {p.view === 'coverage' && !courseOnly && (
           <section className="panel stack">
             {subjectPicker}
             {curriculumPlan ? (
@@ -4242,7 +4290,7 @@ export function FamilyCourses({ data }: { data: State }) {
               {s.name}
             </h2>
             <p>
-              {s.level} · {s.grade} · {s.term || 'Term not configured'}
+              {data.catalog.courseOnlyEnrolment ? learnerLevel(s, true) : `${s.level} · ${learnerLevel(s)}`}
             </p>
             <p>
               <strong>Last login:</strong>{' '}

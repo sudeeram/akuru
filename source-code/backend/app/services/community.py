@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from app.services import course_enrolment
 from app.models import (AuditEvent, CommunityBlock as Block, CommunityFollow as Follow,
     CommunityNotification as Notice, CommunityProfile as Profile, CommunityReport as Report,
     Course, StudentProfile, StudentProgression, StudentSubject, Subject, User)
@@ -35,6 +36,9 @@ def own(db, actor, *, participating=False):
 
 
 def course_ids(db, actor):
+    if course_enrolment.enabled():
+        course = course_enrolment.current_course(db, actor)
+        return {course} if course else set()
     return set(db.scalars(select(StudentProgression.course_id).where(
         StudentProgression.student_id == actor, StudentProgression.is_current.is_(True))))
 
@@ -145,14 +149,19 @@ def validate_course(db, actor, course):
         raise HTTPException(403, 'Choose one of your current courses.')
 
 
+def _course_students(course):
+    if course_enrolment.enabled():
+        return select(StudentProfile.student_id).where(StudentProfile.course_id == course)
+    return select(StudentProgression.student_id).where(
+        StudentProgression.course_id == course, StudentProgression.is_current.is_(True))
+
+
 def course_subjects(db, actor, course):
     own(db, actor, participating=True)
     validate_course(db, actor, course)
     # Subjects are globally catalogued today, assigned to the current course via
     # Student enrolment. Offer only subjects actually enrolled within that course.
-    participants = visible_query(actor).where(Profile.student_id.in_(
-        select(StudentProgression.student_id).where(StudentProgression.course_id == course,
-            StudentProgression.is_current.is_(True))))
+    participants = visible_query(actor).where(Profile.student_id.in_(_course_students(course)))
     public_subjects = select(StudentSubject.subject_id).join(Profile,
         Profile.student_id == StudentSubject.student_id).where(
         Profile.student_id.in_(participants.with_only_columns(Profile.student_id)))
@@ -174,8 +183,7 @@ def members(db, actor, kind, course, subject, search, page):
     query = visible_query(actor)
     if kind == 'discover':
         validate_course(db, actor, course)
-        query = query.where(Profile.student_id.in_(select(StudentProgression.student_id).where(
-            StudentProgression.course_id == course, StudentProgression.is_current.is_(True))))
+        query = query.where(Profile.student_id.in_(_course_students(course)))
         if subject:
             query = query.where(Profile.student_id.in_(select(StudentSubject.student_id).where(StudentSubject.subject_id == subject)))
             # JSON portability: enrolment visibility is checked in SQL on Postgres

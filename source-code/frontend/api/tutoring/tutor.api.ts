@@ -145,20 +145,12 @@ export const getTutorSessions = () =>
   request<{ sessions: TutorSession[] }>('tutoring/sessions');
 export const startTutorSession = (
   subjectId: string,
-  topicRef: string,
   profileRef: string,
   requestKey: string,
-  chatScope: 'topic' | 'subject' = 'topic',
 ) =>
   request<TutorSession>('tutoring/sessions', {
     method: 'POST',
-    body: {
-      subjectId,
-      topicRef: chatScope === 'topic' ? topicRef : undefined,
-      profileRef,
-      requestKey,
-      chatScope,
-    },
+    body: { subjectId, profileRef, requestKey, chatScope: 'subject' },
   });
 export const addTutorTurn = (
   sessionRef: string,

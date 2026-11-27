@@ -1,4 +1,5 @@
 'use client';
+import { learnerLevel } from '@/lib/course-enrolment';
 import {
   ArrowRight,
   BookOpen,
@@ -175,7 +176,7 @@ export function ParentHome({
           <p>Choose a learner to see their assignments and recent work.</p>
         </div>
         <ChildSwitcher
-          learners={data.students}
+          learners={data.students.map((item) => ({ ...item, grade: learnerLevel(item, data.catalog.courseOnlyEnrolment) }))}
           value={child.id}
           onChange={choose}
         />
@@ -183,8 +184,8 @@ export function ParentHome({
       <StudentSummaryCard
         avatar={child.avatar}
         name={child.name}
-        grade={child.grade}
-        term={child.term}
+        grade={learnerLevel(child, data.catalog.courseOnlyEnrolment)}
+        term=""
         subjects={child.subjects.map((id) => subjectName(data, id))}
         action={
           <Button variant="outline" onClick={() => go('students')}>
@@ -202,7 +203,7 @@ export function ParentHome({
         <MetricCard
           label="Enrolled subjects"
           value={child.subjects.length}
-          detail={`${child.grade} · ${child.term}`}
+          detail={learnerLevel(child, data.catalog.courseOnlyEnrolment)}
           icon={BookOpen}
           tone="violet"
         />
@@ -238,7 +239,7 @@ export function StudentHome({ data, child, go }: HomeProps) {
   return (
     <div className="ak-live-home">
       <PageHeader
-        eyebrow={`${child.grade.toUpperCase()} · YOUR LEARNING JOURNEY`}
+        eyebrow={`${learnerLevel(child, data.catalog.courseOnlyEnrolment).toUpperCase()} · YOUR LEARNING JOURNEY`}
         title={`Welcome back, ${child.name}.`}
         description="A fresh question. A new connection. A little more confidence."
         action={

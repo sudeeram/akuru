@@ -35,11 +35,13 @@ class StudentRepository:
         student_id: uuid.UUID,
         progression: list[tuple[int, int]],
         subject_ids: set[str],
+        *, preserve_progression: bool = False,
     ) -> None:
-        for row in self.db.execute(select(StudentProgression).where(
-            StudentProgression.student_id == student_id
-        )).scalars():
-            self.db.delete(row)
+        if not preserve_progression:
+            for row in self.db.execute(select(StudentProgression).where(
+                StudentProgression.student_id == student_id
+            )).scalars():
+                self.db.delete(row)
         for row in self.db.execute(select(StudentSubject).where(
             StudentSubject.student_id == student_id
         )).scalars():

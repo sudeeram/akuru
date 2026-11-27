@@ -80,7 +80,16 @@ def test_release_permissions_validation_and_source_staleness(auth_client,monkeyp
     released=client.post(path,headers=headers,json=payload)
     assert released.status_code==200,released.text
     assert client.post(path,headers=headers,json=payload).json()==released.json()
-    assert len(service.eligible(db,child.id,'chemistry'))==1
+    eligible = service.eligible(db, child.id, 'chemistry')
+    assert len(eligible) == 1
+    release_id = eligible[0].id
+    with monkeypatch.context() as guard:
+        def unexpected_validation(*args):
+            pytest.fail('An unrelated release reached live evidence validation.')
+
+        guard.setattr(service, '_live', unexpected_validation)
+        assert service.eligible(db, child.id, 'chemistry', release_ids=(uuid.uuid4(),)) == []
+    assert service.eligible(db, child.id, 'chemistry', release_ids=(release_id,)) == eligible
     assert client.get(root+'/chat-releases').json()[0]['current'] is True
     q=db.scalar(select(OfficialPaperReviewQuestion).where(OfficialPaperReviewQuestion.number=='1',OfficialPaperReviewQuestion.workspace_id.is_not(None)))
     q.revision+=1; db.commit()
@@ -89,6 +98,7 @@ def test_release_permissions_validation_and_source_staleness(auth_client,monkeyp
     edited=copy.deepcopy(q.review_data);edited['parts'][0]['prompt']+=' Changed actual content.'
     q.review_data=edited;db.commit()
     assert service.eligible(db,child.id,'chemistry')==[]
+    assert service.eligible(db, child.id, 'chemistry', release_ids=(release_id,)) == []
     assert client.get(root+'/chat-releases').json()[0]['current'] is False
 
 

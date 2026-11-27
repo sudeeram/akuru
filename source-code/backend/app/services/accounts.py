@@ -14,6 +14,7 @@ from app.repositories.catalog import CatalogRepository
 from app.repositories.students import StudentRepository
 from app.repositories.users import UserRepository
 from app.schemas.accounts import AccountResponse, AdminPasswordResetResponse, CreateAccountRequest, UpdateStudentRequest
+from app.services import course_enrolment
 from app.security import Principal, hash_password, utcnow
 
 
@@ -36,6 +37,8 @@ def parse_progression(payload: CreateAccountRequest | UpdateStudentRequest) -> l
             raise DomainError(
                 "progression_gap", "Each grade must include earlier terms before later terms.", 422
             )
+    if not payload.grade or not payload.term:
+        raise DomainError("invalid_progression", "Choose a current Grade and Term.", 422)
     current = (int(payload.grade.removeprefix("Grade ")), int(payload.term.removeprefix("Term")))
     if not ordered or ordered[-1] != current:
         raise DomainError(
@@ -61,7 +64,8 @@ def _validate_subjects(db: Session, subject_ids: set[str]) -> None:
 def create_account(db: Session, principal: Principal, payload: CreateAccountRequest) -> AccountResponse:
     if payload.role == "operator" and principal.user.role != "admin":
         raise DomainError("forbidden", "Only Admins can create Operator accounts.", 403)
-    progression = parse_progression(payload)
+    course_only = course_enrolment.enabled()
+    progression = [] if course_only else parse_progression(payload)
     users = UserRepository(db)
     if users.username_exists(payload.username):
         raise DomainError("username_exists", "That username already exists.", 409)
@@ -71,7 +75,10 @@ def create_account(db: Session, principal: Principal, payload: CreateAccountRequ
     if payload.role == "student":
         parent = _validate_parent(db, payload.parentId)
         subject_ids = set(payload.subjects)
-        _validate_subjects(db, subject_ids)
+        if course_only:
+            course_enrolment.validate(db, payload.courseId, subject_ids)
+        else:
+            _validate_subjects(db, subject_ids)
 
     user = User(
         username=payload.username,
@@ -83,14 +90,14 @@ def create_account(db: Session, principal: Principal, payload: CreateAccountRequ
     db.add(user)
     db.flush()
     if payload.role == "student":
-        db.add(StudentProfile(student_id=user.id, parent_id=parent.id))
+        db.add(StudentProfile(student_id=user.id, parent_id=parent.id, course_id=payload.courseId if course_only else "igcse"))
         db.flush()
         quota = StudentAIQuota(student_id=user.id, updated_by=principal.user.id)
         db.add(quota); db.flush()
         db.add(AuditEvent(actor_id=principal.user.id, action="student_ai_quota.created",
             target_type="student_ai_quota", target_id=quota.public_ref,
             event_data={"reason": "Initial allowance created with the student account."}))
-        StudentRepository(db).replace_enrolment(user.id, progression, subject_ids)
+        StudentRepository(db).replace_enrolment(user.id, progression, subject_ids, preserve_progression=course_only)
     db.add(AuditEvent(
         actor_id=principal.user.id,
         action="account.created",
@@ -172,13 +179,19 @@ def update_student(db: Session, principal: Principal, payload: UpdateStudentRequ
     if not student or student.role != "student" or not profile:
         raise DomainError("student_not_found", "Student not found.", 404)
     parent = _validate_parent(db, payload.parentId)
-    progression = parse_progression(payload)
+    course_only = course_enrolment.enabled()
+    progression = [] if course_only else parse_progression(payload)
     subject_ids = set(payload.subjects)
-    _validate_subjects(db, subject_ids)
+    if course_only:
+        course_enrolment.validate(db, payload.courseId, subject_ids)
+    else:
+        _validate_subjects(db, subject_ids)
+    previous_course = profile.course_id
+    profile.course_id = payload.courseId if course_only else "igcse"
 
     student.display_name = payload.name
     profile.parent_id = parent.id
-    StudentRepository(db).replace_enrolment(student.id, progression, subject_ids)
+    StudentRepository(db).replace_enrolment(student.id, progression, subject_ids, preserve_progression=course_only)
     db.add(AuditEvent(
         actor_id=principal.user.id,
         action="student.updated",
@@ -186,6 +199,8 @@ def update_student(db: Session, principal: Principal, payload: UpdateStudentRequ
         target_id=str(student.id),
         event_data={
             "parentId": str(parent.id),
+            "courseId": profile.course_id,
+            "previousCourseId": previous_course,
             "progression": payload.progression,
             "subjects": sorted(subject_ids),
         },

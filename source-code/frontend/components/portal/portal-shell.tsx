@@ -93,6 +93,7 @@ export function PortalShell({
     }
   };
   const [collapsed, setCollapsed] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState('');
   const filtered = items.filter((item) =>
@@ -128,7 +129,9 @@ export function PortalShell({
                 const content = (
                   <>
                     <Icon size={18} />
-                    <span className={compact ? 'sr-only' : ''}>{label}</span>
+                    <span className={mobile ? '' : 'ak-sidebar-label'}>
+                      {label}
+                    </span>
                     {!!badge && !compact && (
                       <CountBadge count={badge} label={`${label} items`} />
                     )}
@@ -174,23 +177,42 @@ export function PortalShell({
       <a className="skip-link" href="#main-content">
         Skip to page content
       </a>
-      <aside className="ak-sidebar">
-        <div className="ak-brand">
-          <span className="ak-brand-mark">
-            <BookOpen size={23} />
-          </span>
-          {!collapsed && (
-            <span>
+      <aside
+        className="ak-sidebar"
+        data-expanded={!collapsed || sidebarHovered}
+        onPointerEnter={(event) => {
+          if (event.pointerType === 'mouse') setSidebarHovered(true);
+        }}
+        onPointerLeave={() => setSidebarHovered(false)}
+        onPointerCancel={() => setSidebarHovered(false)}
+        onPointerMove={(event) => {
+          // A click can collapse the rail while the pointer is still inside it.
+          // Entering a menu row should then reveal it again without an extra exit.
+          if (
+            collapsed &&
+            !sidebarHovered &&
+            event.pointerType === 'mouse' &&
+            (event.target as HTMLElement).closest(
+              '.ak-navigation, .ak-nav-search',
+            )
+          )
+            setSidebarHovered(true);
+        }}
+      >
+        <div className="ak-sidebar-content">
+          <div className="ak-brand">
+            <span className="ak-brand-mark">
+              <BookOpen size={23} />
+            </span>
+            <span className="ak-sidebar-label">
               AKURU<small>A little progress, every day.</small>
             </span>
-          )}
-        </div>
-        {!collapsed && (
+          </div>
           <div className="ak-workspace">
             <span className="ak-workspace-icon">
               <BookOpen size={20} />
             </span>
-            <div>
+            <div className="ak-sidebar-label">
               <strong>{context}</strong>
               <small>
                 {preview
@@ -199,26 +221,24 @@ export function PortalShell({
               </small>
             </div>
           </div>
-        )}
-        {navigation(collapsed)}
-        <div className="ak-sidebar-bottom">
-          <Button
-            variant="ghost"
-            size={collapsed ? 'icon' : 'default'}
-            onClick={() => {
-              setCollapsed(!collapsed);
-              setSearch('');
-            }}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {collapsed ? (
-              <PanelLeftOpen />
-            ) : (
-              <>
-                <PanelLeftClose /> Collapse sidebar
-              </>
-            )}
-          </Button>
+          {navigation(false)}
+          <div className="ak-sidebar-bottom">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setCollapsed(!collapsed);
+                setSidebarHovered(false);
+                setSearch('');
+              }}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-pressed={!collapsed}
+            >
+              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+              <span className="ak-sidebar-label">
+                {collapsed ? 'Keep expanded' : 'Collapse sidebar'}
+              </span>
+            </Button>
+          </div>
         </div>
       </aside>
       <div className="ak-shell-body">

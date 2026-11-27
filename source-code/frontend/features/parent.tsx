@@ -1,4 +1,5 @@
 'use client';
+import { learnerLevel } from '@/lib/course-enrolment';
 import { StatusBadge } from '@/components/portal/badges';
 /* React Compiler is not enabled here. Effects intentionally synchronise local form drafts and hash navigation. */
 /* eslint-disable react/react-compiler */
@@ -116,7 +117,7 @@ export function Reviews(p: FeatureProps) {
             { value: 'all', label: 'All children' },
             ...p.data.students.map((s) => ({
               value: s.id,
-              label: `${s.name} · ${s.grade}`,
+              label: `${s.name} · ${learnerLevel(s, p.data.catalog.courseOnlyEnrolment)}`,
             })),
           ]}
         />
@@ -196,7 +197,7 @@ export function Reviews(p: FeatureProps) {
                     </strong>
                   </div>
                   <p>
-                    {child.grade} · {child.term} · {topics.length} measured
+                    {learnerLevel(child, p.data.catalog.courseOnlyEnrolment)} · {topics.length} measured
                     topic{topics.length === 1 ? '' : 's'} · {pending} review
                     task{pending === 1 ? '' : 's'}
                   </p>
@@ -449,7 +450,7 @@ export function Assignments(p: FeatureProps) {
                 onChange={setStudent}
                 options={p.data.students.map((s) => ({
                   value: s.id,
-                  label: `${s.name} · ${s.grade}`,
+                  label: `${s.name} · ${learnerLevel(s, p.data.catalog.courseOnlyEnrolment)}`,
                 }))}
               />
               <div>
@@ -496,7 +497,7 @@ export function Assignments(p: FeatureProps) {
           <section className="import-note">
             <span className="big-avatar">{child.name[0]}</span>
             <h3>
-              {child.name} · {child.grade}
+              {child.name} · {learnerLevel(child, p.data.catalog.courseOnlyEnrolment)}
             </h3>
             <p>
               This activity will appear only in {child.name}’s portal. It is
@@ -505,7 +506,7 @@ export function Assignments(p: FeatureProps) {
             </p>
             <p className="small">
               The questions in this first version are demo activities, not a
-              complete grade-specific curriculum.
+              complete curriculum for the enrolled course.
             </p>
           </section>
         </div>

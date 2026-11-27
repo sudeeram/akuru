@@ -12,30 +12,49 @@ from app.services.deterministic_scoring import answer_format
 from app.schemas.assessments import AssessmentListResponse, AssessmentQuestionResponse, AssessmentResponse, BlueprintCreate, BlueprintResponse
 from app.security import Principal
 from app.services.curriculum_plans import snapshot, student_coverage
-from app.services import assessment_marking
+from app.services import assessment_marking, course_enrolment
 from app.services.assessment_access import require_practice_assistance
 
 def _now(): return datetime.now(timezone.utc)
 
 def blueprint_response(row):
-    return BlueprintResponse(id=row.id, name=row.name, subjectId=row.subject_id, grade=row.grade, term=row.term,
+    return BlueprintResponse(id=row.id, name=row.name, subjectId=row.subject_id, courseId=row.course_id, grade=row.grade, term=row.term,
         mode=row.mode, targetMarks=row.target_marks, durationMinutes=row.duration_minutes,
         questionCount=row.question_count, skills=row.skills, difficultyProfile=row.difficulty_profile, status=row.status)
 
 def create_blueprint(db: Session, principal: Principal, payload: BlueprintCreate):
-    row = AssessmentBlueprint(name=payload.name, course_id="igcse", subject_id=payload.subjectId,
-        grade=payload.grade, term=payload.term, mode=payload.mode, target_marks=payload.targetMarks,
+    course_only = course_enrolment.enabled()
+    if course_only:
+        course_enrolment.validate(db, payload.courseId, {payload.subjectId})
+    elif payload.grade is None or payload.term is None or payload.courseId != "igcse":
+        raise DomainError("blueprint_period_required", "Choose a Grade and Term for the iGCSE blueprint.", 422)
+    row = AssessmentBlueprint(name=payload.name, course_id=payload.courseId, subject_id=payload.subjectId,
+        grade=None if course_only else payload.grade, term=None if course_only else payload.term, mode=payload.mode, target_marks=payload.targetMarks,
         duration_minutes=payload.durationMinutes, question_count=payload.questionCount, skills=payload.skills,
         difficulty_profile=payload.difficultyProfile, status="published", created_by=principal.user.id, published_at=_now())
     db.add(row); db.commit(); db.refresh(row); return blueprint_response(row)
 
+def student_blueprints(db, student_id):
+    query = select(AssessmentBlueprint).where(
+        AssessmentBlueprint.status == "published",
+        AssessmentBlueprint.course_id == course_enrolment.current_course(db, student_id),
+        AssessmentBlueprint.subject_id.in_(select(StudentSubject.subject_id).where(
+            StudentSubject.student_id == student_id)),
+    )
+    if course_enrolment.enabled():
+        return query
+    progress = db.scalar(select(StudentProgression).where(
+        StudentProgression.student_id == student_id, StudentProgression.is_current.is_(True)))
+    return query.where(AssessmentBlueprint.grade == (progress.grade if progress else -1),
+                       AssessmentBlueprint.term == (progress.term if progress else -1))
+
+
 def list_blueprints(db: Session, principal: Principal):
-    query = select(AssessmentBlueprint).where(AssessmentBlueprint.status == "published")
-    if principal.user.role == "student":
-        progress = db.scalar(select(StudentProgression).where(StudentProgression.student_id == principal.user.id, StudentProgression.is_current.is_(True)))
-        if not progress: return []
-        query = query.where(AssessmentBlueprint.grade == progress.grade, AssessmentBlueprint.term == progress.term)
-    return [blueprint_response(row) for row in db.scalars(query.order_by(AssessmentBlueprint.subject_id, AssessmentBlueprint.name)).all()]
+    query = (student_blueprints(db, principal.user.id) if principal.user.role == "student"
+             else select(AssessmentBlueprint).where(AssessmentBlueprint.status == "published"))
+    return [blueprint_response(row) for row in db.scalars(
+        query.order_by(AssessmentBlueprint.subject_id, AssessmentBlueprint.name))]
+
 
 def official_papers(db: Session, student_id: uuid.UUID):
     subject_ids = list(db.scalars(select(StudentSubject.subject_id).where(StudentSubject.student_id == student_id)).all())
@@ -61,7 +80,7 @@ def eligible_questions(db: Session, student_id: uuid.UUID, subject_id: str):
         TextbookTopic.public_ref.in_([row.topicRef for row in coverage.coveredTopics]))).all())
     questions = db.execute(select(OfficialQuestionVersion, OfficialMaterialVersion).join(
         OfficialMaterialVersion, OfficialMaterialVersion.id == OfficialQuestionVersion.material_version_id).where(
-        OfficialMaterialVersion.course_id == "igcse", OfficialMaterialVersion.subject_id == subject_id,
+        OfficialMaterialVersion.course_id == course_enrolment.current_course(db, student_id), OfficialMaterialVersion.subject_id == subject_id,
         OfficialMaterialVersion.kind == "past_paper", OfficialMaterialVersion.status == "published",
         OfficialQuestionVersion.mapping_status == "confirmed")).all()
     result = []
@@ -156,18 +175,23 @@ def start(db, principal, payload, *, required_topic_id: uuid.UUID | None = None)
         active.status = "expired"
         db.commit()
     candidates = eligible_questions(db, student_id, payload.subjectId)
+    if payload.topicRefs and payload.mode != "official_paper":
+        coverage = student_coverage(db, student_id, payload.subjectId)
+        if not set(payload.topicRefs).issubset({topic.topicRef for topic in coverage.coveredTopics}):
+            raise DomainError("assessment_topics_not_eligible", "Choose published topics from your course subject.", 422)
+        selected_topics = set(db.scalars(select(TextbookTopic.id).where(
+            TextbookTopic.public_ref.in_(payload.topicRefs))))
+        candidates = [row for row in candidates if set(row[2]).issubset(selected_topics)]
     if required_topic_id:
         candidates = [row for row in candidates if required_topic_id in row[2]]
     blueprint = None; paper_version = None
     if payload.mode == "mock":
-        progress = db.scalar(select(StudentProgression).where(StudentProgression.student_id == student_id, StudentProgression.is_current.is_(True)))
-        blueprint = db.get(AssessmentBlueprint, payload.blueprintId) if payload.blueprintId else db.scalar(
-            select(AssessmentBlueprint).where(AssessmentBlueprint.status == "published",
-                AssessmentBlueprint.subject_id == payload.subjectId,
-                AssessmentBlueprint.grade == (progress.grade if progress else -1),
-                AssessmentBlueprint.term == (progress.term if progress else -1)).order_by(AssessmentBlueprint.created_at))
-        if not blueprint or blueprint.status != "published" or blueprint.subject_id != payload.subjectId or not progress or (blueprint.grade, blueprint.term) != (progress.grade, progress.term):
-            raise DomainError("blueprint_not_eligible", "This blueprint is not available for the student's current grade and term.", 403)
+        query = student_blueprints(db, student_id).where(AssessmentBlueprint.subject_id == payload.subjectId)
+        if payload.blueprintId:
+            query = query.where(AssessmentBlueprint.id == payload.blueprintId)
+        blueprint = db.scalar(query.order_by(AssessmentBlueprint.created_at))
+        if not blueprint:
+            raise DomainError("blueprint_not_eligible", "This blueprint is not available for the student's enrolment.", 403)
         selected = _choose(candidates, blueprint.question_count, blueprint.target_marks, str(student_id))
         if not selected: raise DomainError("question_pool_shortage", "The eligible question pool cannot satisfy this blueprint without broadening the syllabus.", 409,
             [{"eligibleQuestions": len(candidates), "eligibleMarks": sum(row[0].marks for row in candidates), "requiredQuestions": blueprint.question_count, "requiredMarks": blueprint.target_marks}])

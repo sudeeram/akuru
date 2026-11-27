@@ -143,7 +143,7 @@ export function StudentSummaryCard({
         <span className="ak-eyebrow">LEARNER OVERVIEW</span>
         <h2>{name}</h2>
         <p>
-          {grade} · {term}
+          {[grade, term].filter(Boolean).join(' · ')}
         </p>
         <div className="ak-chips">
           {subjects.map((subject) => (

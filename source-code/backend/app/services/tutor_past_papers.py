@@ -272,7 +272,15 @@ def require_access(db, settings, principal, session):
         raise DomainError('subject_not_enrolled', 'Choose one of your enrolled subjects.', 403)
 
 
-def eligible(db, student_id, subject_id, *, topic_refs=None):
+def eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None):
+    return list(_iter_eligible(db, student_id, subject_id, topic_refs=topic_refs, release_ids=release_ids))
+
+
+def has_eligible_release(db, student_id, subject_id):
+    return next(_iter_eligible(db, student_id, subject_id), None) is not None
+
+
+def _iter_eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None):
     coverage = curriculum_plans.student_coverage(db, student_id, subject_id)
     if coverage.status != 'ready':
         raise DomainError('assessment_coverage_not_ready', coverage.message, 409)
@@ -280,9 +288,14 @@ def eligible(db, student_id, subject_id, *, topic_refs=None):
     published = set(db.scalars(select(TextbookTopic.public_ref).join(TextbookTopicContentVersion,
         TextbookTopicContentVersion.topic_id == TextbookTopic.id).where(TextbookTopic.status == 'published',
         TextbookTopic.subject_id == subject_id, TextbookTopicContentVersion.status == 'published')).all())
-    return [r for r in db.scalars(select(TutorPaperRelease).join(OfficialPaperReviewQuestion, OfficialPaperReviewQuestion.id==TutorPaperRelease.question_id).where(TutorPaperRelease.enabled.is_(True),TutorPaperRelease.snapshot['subjectId'].as_string()==subject_id)).all()
+    query = select(TutorPaperRelease).join(
+        OfficialPaperReviewQuestion, OfficialPaperReviewQuestion.id == TutorPaperRelease.question_id
+    ).where(TutorPaperRelease.enabled.is_(True), TutorPaperRelease.snapshot['subjectId'].as_string() == subject_id)
+    if release_ids is not None:
+        query = query.where(TutorPaperRelease.id.in_(release_ids))
+    yield from (r for r in db.scalars(query).all()
         if r.snapshot['subjectId'] == subject_id and set(r.snapshot['part']['topicRefs']).issubset(allowed & published)
-        and r.snapshot['part']['topicRefs'] and (topic_refs is None or set(r.snapshot['part']['topicRefs']).issubset(topic_refs)) and _live(db, r)]
+        and r.snapshot['part']['topicRefs'] and (topic_refs is None or set(r.snapshot['part']['topicRefs']).issubset(topic_refs)) and _live(db, r))
 
 
 def _practice(db, session):
@@ -295,7 +308,7 @@ def _release_for_practice(db, settings, principal, session, practice):
     require_access(db, settings, principal, session)
     question = db.get(AssessmentQuestion, practice.question_id)
     release = db.get(TutorPaperRelease, question.tutor_paper_release_id)
-    if release.id not in {r.id for r in eligible(db, principal.user.id, session.subject_id)}:
+    if not eligible(db, principal.user.id, session.subject_id, release_ids=(question.tutor_paper_release_id,)):
         raise DomainError('practice_source_unavailable', 'This practice source has changed or is no longer available. Ask for another question.', 409)
     return release, question
 
@@ -456,8 +469,7 @@ def authorize_assessment(db, settings, principal, assessment):
     for question in questions:
         session = tutor_sessions._owned_session(db, principal.user.id, question.rubric['tutorSessionRef'])
         require_access(db, settings, principal, session)
-        release = db.get(TutorPaperRelease, question.tutor_paper_release_id)
-        if release.id not in {r.id for r in eligible(db, principal.user.id, assessment.subject_id)}:
+        if not eligible(db, principal.user.id, assessment.subject_id, release_ids=(question.tutor_paper_release_id,)):
             raise DomainError('practice_source_unavailable', 'This practice source is no longer available.', 409)
 
 

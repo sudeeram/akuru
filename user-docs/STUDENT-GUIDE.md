@@ -168,12 +168,10 @@ Expand a worked step to see its graph, explanation and limitations. **Graph valu
 
 Worked-answer help is disabled during mock exams and official papers. Approved model answers appear only when the existing submission/feedback rules permit them. Not every question has a generated answer.
 
-## Subject chat and Topic chat
+## Subject chat
 
-In **Tutor room**, choose **Subject chat** to ask across the published, covered
-topics released for you in a subject. Choose **Topic chat** for focused learning
-in one selected topic. End your current session before starting a different
-session type. Existing conversations remain Topic chats.
+In **Tutor room**, choose a subject and a tutor. You can ask about any published
+topic available to you in that subject.
 
 Subject chat searches relevant passages rather than sending the entire textbook.
 Its **Practice / voice focus** selects the topic for those separate tools; it
@@ -183,8 +181,8 @@ still apply. Tutor help remains unavailable during formal assessments.
 Follow-up messages such as "Why does it happen?" or "Explain that more simply"
 use recent conversation context, including the tutor's reply. Be specific when
 several ideas could fit; AKURU should ask when the reference is ambiguous. Very
-old details may need to be repeated. Moving topics in Topic chat starts a fresh
-teaching focus; changing tutor profiles retains the conversation.
+old details may need to be repeated. Changing tutor profiles retains the conversation.
 
-On the session-start screen, **Your previous conversations** can be filtered by
-Subject chat or Topic chat and expanded to read the saved messages.
+Open **Your previous conversations** to read saved Subject and Topic chats.
+If an old Topic chat is still active, choose **End Topic chat** to start a Subject
+chat. Its saved messages remain in your history.

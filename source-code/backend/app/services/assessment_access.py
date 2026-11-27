@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, TutorTextPilotScope
 from app.errors import DomainError
-from app.models import Assessment, StudentTutorPilot, TextbookTopicContentVersion
+from app.models import Assessment, StudentTutorPilot, TextbookTopic, TextbookTopicContentVersion
 from app.schemas.assessments import AssessmentMode
 from app.services.tutor_release import effective_settings
-from app.services import student_rollout
+from app.services import course_enrolment, student_rollout
 
 
 class TutorCapability(StrEnum):
@@ -123,6 +123,10 @@ def require_tutor_access(
             "AKURU Tutor is unavailable while a formal assessment is active.",
             403,
         )
+    if topic_id is not None and course_enrolment.enabled():
+        topic = db.get(TextbookTopic, topic_id)
+        if not topic or not course_enrolment.can_access(db, student_id, topic.course_id, topic.subject_id):
+            raise DomainError("tutor_topic_not_eligible", "This topic is outside your course enrolment.", 403)
     override = db.get(StudentTutorPilot, student_id)
     if override is not None:
         if (override.expires_at is None or override.expires_at <= datetime.now(timezone.utc)

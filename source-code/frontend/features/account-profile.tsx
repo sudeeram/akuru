@@ -1,4 +1,5 @@
 'use client';
+import { learnerLevel } from '@/lib/course-enrolment';
 import { StatusBadge } from '@/components/portal/badges';
 import { useState } from 'react';
 import type { AvatarConfig } from '@/api';
@@ -118,7 +119,7 @@ export function AccountProfile({
             <p>
               @{data.user.username}
               {student
-                ? ` · ${student.grade} · ${student.term || 'Term not configured'}`
+                ? ` · ${learnerLevel(student, data.catalog.courseOnlyEnrolment)}`
                 : ''}
             </p>
           </div>
@@ -241,8 +242,10 @@ export function AccountProfile({
                 <Details
                   rows={[
                     ['Programme', student?.level || 'Not configured'],
-                    ['Grade', student?.grade || 'Not configured'],
-                    ['Current term', student?.term || 'Not configured'],
+                    ...(data.catalog.courseOnlyEnrolment ? [] : [
+                      ['Grade', student?.grade || 'Not configured'],
+                      ['Current term', student?.term || 'Not configured'],
+                    ] as [string, string][]),
                     [
                       'Enrolment',
                       student && !student.needsConfiguration
@@ -267,7 +270,7 @@ export function AccountProfile({
                 ) : (
                   <EmptyState
                     title="No subjects configured"
-                    description="Your Administrator can confirm your grade, term and enrolled subjects."
+                    description="Your Administrator can confirm your course and enrolled subjects."
                   />
                 )}
               </DashboardCard>
@@ -302,8 +305,7 @@ export function AccountProfile({
                         <div>
                           <h3>{child.name}</h3>
                           <p>
-                            {child.level} · {child.grade} ·{' '}
-                            {child.term || 'Term not configured'}
+                            {learnerLevel(child, data.catalog.courseOnlyEnrolment)}
                           </p>
                         </div>
                       </header>

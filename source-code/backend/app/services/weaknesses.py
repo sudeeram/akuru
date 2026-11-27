@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.errors import DomainError
+from app.services import course_enrolment
 from app.models import (Assessment, AssessmentQuestion, AssessmentResult, Document, ImprovementRecommendation,
     OfficialMaterialVersion, OfficialQuestionTopicMapping, OfficialQuestionVersion, RetrievalChunk,
     StudentProfile, Textbook, TextbookGroup, TextbookTopic, TopicMastery, WeaknessDiagnosis)
@@ -37,7 +38,7 @@ def _eligible_topic_question(db, student_id, subject_id, topic_id):
     candidates = db.scalars(select(OfficialQuestionVersion).join(OfficialMaterialVersion,
         OfficialMaterialVersion.id == OfficialQuestionVersion.material_version_id).join(
         OfficialQuestionTopicMapping, OfficialQuestionTopicMapping.question_version_id == OfficialQuestionVersion.id).where(
-        OfficialMaterialVersion.course_id == "igcse", OfficialMaterialVersion.subject_id == subject_id,
+        OfficialMaterialVersion.course_id == course_enrolment.current_course(db, student_id), OfficialMaterialVersion.subject_id == subject_id,
         OfficialMaterialVersion.kind == "past_paper", OfficialMaterialVersion.status == "published",
         OfficialQuestionVersion.mapping_status == "confirmed", OfficialQuestionTopicMapping.status == "confirmed",
         OfficialQuestionTopicMapping.topic_id == topic_id).order_by(OfficialQuestionVersion.id)).all()

@@ -5,10 +5,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.errors import DomainError
 from app.models import (AssessmentBlueprint, Document, ImprovementRecommendation, RetrievalChunk, StudentProfile,
-    StudentProgression, StudentSubject, StudyPlan, StudyPlanItem, Textbook, TextbookGroup, TextbookTopic,
+    StudentSubject, StudyPlan, StudyPlanItem, Textbook, TextbookGroup, TextbookTopic,
     TopicMastery, WeaknessDiagnosis)
 from app.schemas.study_plans import PlanHistoryResponse, PlanItemResponse, StudyPlanResponse
 from app.services.curriculum_plans import student_coverage
+from app.services import course_enrolment
 
 def _now(): return datetime.now(timezone.utc)
 
@@ -60,12 +61,12 @@ def _balanced(rows, upcoming, limit=8):
 def generate(db, student_id, requested_by=None, force=False):
     db.scalar(select(StudentProfile).where(StudentProfile.student_id == student_id).with_for_update())
     rows = _eligible_rows(db, student_id); fingerprint = _fingerprint(rows)
+    if course_enrolment.enabled():
+        fingerprint = hashlib.sha256(f"{course_enrolment.current_course(db, student_id)}:{fingerprint}".encode()).hexdigest()
     current = db.scalar(select(StudyPlan).where(StudyPlan.student_id == student_id, StudyPlan.status == "active"))
     if current and current.evidence_fingerprint == fingerprint and not force: return response(db, current)
-    progression = db.scalar(select(StudentProgression).where(StudentProgression.student_id == student_id, StudentProgression.is_current.is_(True)))
-    upcoming = set(db.scalars(select(AssessmentBlueprint.subject_id).where(AssessmentBlueprint.status == "published",
-        AssessmentBlueprint.grade == (progression.grade if progression else -1),
-        AssessmentBlueprint.term == (progression.term if progression else -1))).all())
+    from app.services.assessments import student_blueprints
+    upcoming = {row.subject_id for row in db.scalars(student_blueprints(db, student_id))}
     if current: current.status="superseded"; current.superseded_at=_now()
     version=(db.scalar(select(func.max(StudyPlan.version_number)).where(StudyPlan.student_id == student_id)) or 0)+1
     plan=StudyPlan(student_id=student_id, version_number=version, status="active", evidence_fingerprint=fingerprint,
@@ -76,7 +77,7 @@ def generate(db, student_id, requested_by=None, force=False):
         reason=recommendation.reason
         if mastery and mastery.trend < 0: reason += " Recent mastery is declining."
         if mastery and mastery.confidence == "low": reason += " More evidence is needed to improve confidence."
-        if recommendation.subject_id in upcoming: reason += " This subject has a current-term assessment blueprint."
+        if recommendation.subject_id in upcoming: reason += " This subject has an available assessment blueprint."
         scheduled=_now()+timedelta(days=3 if recommendation.activity_type == "spaced_retry" else max(0,index-1))
         db.add(StudyPlanItem(plan_id=plan.id,student_id=student_id,recommendation_id=recommendation.id,
             subject_id=recommendation.subject_id,topic_id=recommendation.topic_id,sequence=index,

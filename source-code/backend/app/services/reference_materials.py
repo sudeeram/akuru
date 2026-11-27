@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import DomainError
+from app.services import course_enrolment
 from app.models import AuditEvent, Document, DocumentVersion, StudentSubject
 from app.security import Principal
 from app.storage.base import ObjectStorage, StoredObject
@@ -44,7 +45,7 @@ def _available(db: Session, principal: Principal, document_id: uuid.UUID) -> tup
     document = db.get(Document, document_id)
     if not document or document.kind != "reference" or document.review_state != "published" or document.removed_at:
         raise DomainError("reference_not_available", "Reference material is unavailable.", 404)
-    if document.course_id != "igcse" or not db.get(StudentSubject, (principal.user.id, document.subject_id)):
+    if not course_enrolment.can_access(db, principal.user.id, document.course_id, document.subject_id):
         raise DomainError("reference_not_available", "Reference material is unavailable.", 404)
     version_id = (document.source_metadata or {}).get("publishedReferenceVersionId")
     try:
@@ -63,7 +64,7 @@ def list_for_student(db: Session, principal: Principal) -> list[dict]:
         return []
     documents = db.scalars(select(Document).where(
         Document.kind == "reference", Document.review_state == "published",
-        Document.removed_at.is_(None), Document.course_id == "igcse",
+        Document.removed_at.is_(None), Document.course_id == course_enrolment.current_course(db, principal.user.id),
         Document.subject_id.in_(subject_ids)).order_by(Document.subject_id, Document.title)).all()
     result = []
     for document in documents:

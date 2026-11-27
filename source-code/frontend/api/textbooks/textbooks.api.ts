@@ -7,7 +7,7 @@ import type { TextbookStructure, TopicDocumentSource, TopicLaunchReadiness, Topi
 
 export const getTextbookStructures = () => request<{ textbooks: TextbookStructure[] }>('admin/textbooks');
 
-export const createTextbookStructure = (body: { courseId: 'igcse'; subjectId: string; title: string; edition: string; publisher: string; groupLabel: 'unit' | 'module' }) => request<TextbookStructure>('admin/textbooks', { method: 'POST', body });
+export const createTextbookStructure = (body: { courseId: 'igcse' | 'iprimary' | 'ilower-secondary'; subjectId: string; title: string; edition: string; publisher: string; groupLabel: 'unit' | 'module' }) => request<TextbookStructure>('admin/textbooks', { method: 'POST', body });
 export const updateTextbookStructure = (ref: string, body: { title: string; edition: string; publisher: string; groupLabel: 'unit' | 'module' }) => request<TextbookStructure>(`admin/textbooks/${ref}`, { method: 'POST', body });
 export const archiveTextbookStructure = (ref: string) => request<TextbookStructure>(`admin/textbooks/${ref}`, { method: 'DELETE' });
 export const saveTextbookGroup = (bookRef: string, body: { code: string; title: string; summary: string; sequence: number }, groupRef?: string) => request<TextbookStructure>(`admin/textbooks/${bookRef}/groups${groupRef ? `/${groupRef}` : ''}`, { method: 'POST', body });

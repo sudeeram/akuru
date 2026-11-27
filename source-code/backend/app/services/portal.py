@@ -11,7 +11,7 @@ from app.repositories.students import StudentRepository
 from app.repositories.users import UserRepository
 from app.schemas.student_avatar import public_avatar
 from app.security import Principal
-from app.services import assessments, mastery, study_plans, tutor_release, weaknesses
+from app.services import course_enrolment, assessments, mastery, study_plans, tutor_release, weaknesses
 from app.models import Assessment, Textbook, TextbookGroup, TextbookTopic, TextbookTopicDocument, StudentTutorPilot
 
 
@@ -37,10 +37,12 @@ def student_rows(db: Session, principal: Principal) -> list[dict]:
     overrides = {row.student_id: row for row in db.scalars(select(StudentTutorPilot))} if show_tutor_release else {}
     now = datetime.now(timezone.utc)
     result = []
+    course_only = course_enrolment.enabled()
     for user, profile in repository.visible_students(principal.user.role, principal.user.id):
-        progression = repository.progression(user.id)
+        progression = [] if course_only else repository.progression(user.id)
         subject_ids = repository.subject_ids(user.id)
         current = next((row for row in progression if row.is_current), progression[-1] if progression else None)
+        level = course_enrolment.COURSES.get(profile.course_id, "") if course_only else "iGCSE"
         row = {
             "id": str(user.id),
             "username": user.username,
@@ -48,7 +50,8 @@ def student_rows(db: Session, principal: Principal) -> list[dict]:
             "initial": user.display_name[:1].upper(),
             "parentId": str(profile.parent_id),
             "avatar": public_avatar(profile.avatar_config),
-            "level": "iGCSE",
+            "level": level,
+            "courseId": profile.course_id,
             "grade": f"Grade {current.grade}" if current else "",
             "term": f"Term{current.term}" if current else "",
             "progression": [
@@ -56,10 +59,10 @@ def student_rows(db: Session, principal: Principal) -> list[dict]:
             ],
             "subjects": subject_ids,
             "courses": {
-                subject_id: {"level": "iGCSE", "syllabus": "Not configured"}
+                subject_id: {"level": level, "syllabus": "Not configured"}
                 for subject_id in subject_ids
             },
-            "needsConfiguration": not bool(current and subject_ids),
+            "needsConfiguration": not bool(profile.course_id) if course_only else not bool(current and subject_ids),
             "accountRef": user.public_ref,
             "lastLoginAt": user.last_login_at.isoformat() if user.last_login_at else None,
         }
@@ -75,7 +78,9 @@ def get_portal_state(db: Session, principal: Principal) -> dict:
         return {
             "user": {"id": str(user.id), "username": user.username, "name": user.display_name,
                      "role": user.role, "mustChangePassword": user.must_change_password},
-            "catalog": {key: [] for key in ("courses", "activeCourses", "grades", "terms", "kinds", "progressionPairs")},
+            "catalog": {**{key: [] for key in ("courses", "activeCourses", "grades", "terms", "kinds", "progressionPairs")},
+                        "courseOnlyEnrolment": course_enrolment.enabled(),
+                        "courseSubjects": course_enrolment.options(db) if course_enrolment.enabled() else {}},
             "accounts": [], "subjects": [], "students": [],
 
         }
@@ -116,7 +121,7 @@ def get_portal_state(db: Session, principal: Principal) -> dict:
                 "id": str(document.id),
                 "name": document.title,
                 "subject": document.subject_id,
-                "course": "iGCSE",
+                "course": course_enrolment.COURSES.get(document.course_id, document.course_id),
                 "kind": document_kind_labels[document.kind],
                 # The extraction job records what required review at upload time.
                 # The Topic link records the current Admin review outcome for every source role.
@@ -207,8 +212,10 @@ def get_portal_state(db: Session, principal: Principal) -> dict:
             "mustChangePassword": principal.user.must_change_password,
         },
         "catalog": {
+            "courseOnlyEnrolment": course_enrolment.enabled(),
+            "courseSubjects": course_enrolment.options(db) if course_enrolment.enabled() else {},
             "courses": [course.name for course in courses],
-            "activeCourses": [course.name for course in courses if course.phase1_active],
+            "activeCourses": [course.name for course in courses if course.phase1_active or course_enrolment.enabled()],
             "grades": list(GRADES),
             "terms": list(TERMS),
             "kinds": list(DOCUMENT_KINDS),

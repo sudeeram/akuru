@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.errors import DomainError
-from app.models import AssessmentBlueprint, StudentProgression
+from app.models import AssessmentBlueprint
 from app.schemas.tutor_recommendations import (
     NextTopicRecommendation, NextTopicResponse, RankedTopic, RankingFactor,
     RecommendationActivity, TutorRecommendationBrief,
@@ -80,7 +80,7 @@ def _rank(unit, blueprint_refs: list[str], sequence: int) -> tuple[RankedTopic, 
             f"{len(plan_refs)} current planned activity item(s) apply.", plan_refs))
     if blueprint_refs:
         factors.append(_factor("current_term_assessment", 5,
-            "A published assessment blueprint exists for this subject and current term.", blueprint_refs))
+            "A published assessment blueprint is available for this subject.", blueprint_refs))
     score = round(sum(item.points for item in factors), 2)
     evidence_refs.update(ref for factor in factors for ref in factor.evidenceRefs)
     return RankedTopic(topic=unit.topic, score=score, factors=factors,
@@ -105,14 +105,9 @@ def recommend(db: Session, settings: Settings, principal: Principal, session_ref
         return NextTopicResponse(status="no_eligible_topics",
             message="No eligible covered topics are available for this subject.", algorithmVersion=ALGORITHM_VERSION)
     context = tutor_context.build_and_log(db, settings, principal, session_ref, request_key)
-    progression = db.scalar(select(StudentProgression).where(
-        StudentProgression.student_id == principal.user.id,
-        StudentProgression.course_id == "igcse", StudentProgression.is_current.is_(True)))
-    blueprints = db.scalars(select(AssessmentBlueprint).where(
-        AssessmentBlueprint.course_id == "igcse", AssessmentBlueprint.subject_id == subject_id,
-        AssessmentBlueprint.grade == (progression.grade if progression else -1),
-        AssessmentBlueprint.term == (progression.term if progression else -1),
-        AssessmentBlueprint.status == "published").order_by(AssessmentBlueprint.id)).all()
+    from app.services.assessments import student_blueprints
+    blueprints = db.scalars(student_blueprints(db, principal.user.id).where(
+        AssessmentBlueprint.subject_id == subject_id).order_by(AssessmentBlueprint.id)).all()
     blueprint_refs = [f"assessment_blueprint:{item.id}" for item in blueprints]
     scopes=context.topics
     ranked_pairs = [_rank(unit, blueprint_refs, index) for index, unit in enumerate(scopes)]

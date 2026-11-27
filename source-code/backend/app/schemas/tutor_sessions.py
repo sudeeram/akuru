@@ -10,7 +10,7 @@ from app.schemas.tutor_profiles import TutorProfileResponse
 class TutorSessionStartRequest(BaseModel):
     subjectId: str = Field(min_length=2, max_length=32)
     topicRef: str | None = Field(default=None, min_length=8, max_length=80)
-    chatScope: Literal["topic", "subject"] = "topic"
+    chatScope: Literal["topic", "subject"] | None = None
     profileRef: str = Field(min_length=8, max_length=48)
     requestKey: str = Field(min_length=8, max_length=100)
 

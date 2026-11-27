@@ -22,10 +22,11 @@ export type Subject = {
 };
 
 export type Student = {
+  courseId?: string | null;
   avatar?: AvatarConfig | null;
   accountRef: string;
-  lastLoginAt?: string | null;
   tutorRelease?: Schemas["StudentTutorReleaseResponse"] | null;
+  lastLoginAt?: string | null;
   parentId: string;
   username: string;
   term: string;
@@ -83,6 +84,8 @@ export type Assignment = {
 
 export type State = {
   catalog: {
+    courseOnlyEnrolment?: boolean;
+    courseSubjects?: Record<string, string[]>;
     courses: string[];
     activeCourses: string[];
     grades: string[];
@@ -106,7 +109,7 @@ export type State = {
   assignments: Assignment[];
   documents: Doc[];
   exams: Exam[];
-  assessmentBlueprints: { id: string; name: string; subjectId: string; grade: number; term: number; targetMarks: number; durationMinutes: number; questionCount: number; skills: string[]; difficultyProfile: Record<string, number>; status: string }[];
+  assessmentBlueprints: { id: string; name: string; subjectId: string; courseId?: string; grade: number | null; term: number | null; targetMarks: number; durationMinutes: number; questionCount: number; skills: string[]; difficultyProfile: Record<string, number>; status: string }[];
   officialPapers: { id: string; subjectId: string; title: string; questionCount: number; marks: number }[];
   reviews: {
     id: string;

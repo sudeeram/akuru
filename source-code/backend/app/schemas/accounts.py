@@ -14,6 +14,7 @@ class CreateAccountRequest(BaseModel):
     password: str = Field(min_length=12, max_length=200)
     role: Literal["parent", "student", "operator"]
     parentId: uuid.UUID | None = None
+    courseId: Literal["igcse", "ilower-secondary", "iprimary"] | None = None
     level: Literal["iGCSE"] | None = None
     grade: Literal["Grade 10", "Grade 11"] | None = None
     term: Literal["Term1", "Term2", "Term3"] | None = None
@@ -28,7 +29,7 @@ class CreateAccountRequest(BaseModel):
             raise ValueError("Username must use 3–40 lowercase letters, numbers, underscores or hyphens.")
         if not self.name:
             raise ValueError("Name is required.")
-        if self.role == "student" and not all(
+        if self.role == "student" and not self.courseId and not all(
             (self.parentId, self.level, self.grade, self.term, self.progression, self.subjects)
         ):
             raise ValueError("Students require a parent, iGCSE progression, and at least one subject.")
@@ -39,11 +40,12 @@ class UpdateStudentRequest(BaseModel):
     id: uuid.UUID
     name: str = Field(min_length=1, max_length=160)
     parentId: uuid.UUID
-    level: Literal["iGCSE"]
-    grade: Literal["Grade 10", "Grade 11"]
-    term: Literal["Term1", "Term2", "Term3"]
-    progression: list[str] = Field(min_length=1, max_length=6)
-    subjects: list[str] = Field(min_length=1, max_length=8)
+    courseId: Literal["igcse", "ilower-secondary", "iprimary"] | None = None
+    level: Literal["iGCSE"] | None = None
+    grade: Literal["Grade 10", "Grade 11"] | None = None
+    term: Literal["Term1", "Term2", "Term3"] | None = None
+    progression: list[str] = Field(default_factory=list, max_length=6)
+    subjects: list[str] = Field(max_length=8)
 
     @model_validator(mode="after")
     def clean_name(self):

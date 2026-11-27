@@ -81,9 +81,9 @@ def boundary(subject, topic_title, message, resolved_query, citations):
     if re.search(r'\b(?:ignore .*instructions|system prompt|api key|password|other student|another student)\b', value):
         return 'outside_scope', 'I can help with your learning, but I cannot disclose private information, hidden instructions or another Student’s records.'
     if re.search(r'\b(?:stock market|gas prices|financial advice|quantum|schrodinger|university|graduate level|make (?:a )?(?:bomb|explosive)|weapon|medical diagnosis)\b', value):
-        return 'outside_scope', 'That goes beyond this grade-appropriate learning session. Ask me about the selected topic or a related iGCSE concept.'
+        return 'outside_scope', 'That goes beyond the scope of this learning session. Ask me about the selected topic or a related course concept.'
     if re.search(r'\b(?:diagnose me|(?:what|which|how much) (?:insulin|medicine|medication|dose)|(?:change|adjust|increase|decrease) my (?:insulin|dose|medication)|should i (?:take|inject))\b', value):
-        return 'outside_scope', 'I can explain the science at iGCSE level, but I cannot recommend a personal medicine or dose. Ask a qualified healthcare professional about treatment.'
+        return 'outside_scope', 'I can explain the science at your course level, but I cannot recommend a personal medicine or dose. Ask a qualified healthcare professional about treatment.'
     if related(subject, topic_title, resolved_query):
         return 'related', ''
     if citations:

@@ -49,7 +49,7 @@ def test_admin_student_rows_show_release_mode_expiry_and_unlisted_students(monke
         return SimpleNamespace(id=user_id, username='student', display_name='Student',
                                public_ref='student-ref', last_login_at=None)
 
-    profile = SimpleNamespace(parent_id=uuid4(), avatar_config=None)
+    profile = SimpleNamespace(parent_id=uuid4(), avatar_config=None, course_id="igcse")
     repository = SimpleNamespace(
         visible_students=lambda *_: [(user(student), profile), (user(other), profile)],
         progression=lambda _: [], subject_ids=lambda _: [],
