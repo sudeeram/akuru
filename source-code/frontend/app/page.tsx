@@ -360,7 +360,7 @@ export function Portal() {
     });
     if (window.dispatchEvent(guard)) proceed();
   };
-  const go = (next: string, s?: string) => {
+  const go = (next: string, s?: string, assignmentId?: string) => {
     if (role) {
       const params = new URLSearchParams();
       const requested = String(location.search.learner || '');
@@ -372,6 +372,7 @@ export function Portal() {
         params.set('learner', learner.accountRef);
       const chosen = s || String(location.search.subject || subject);
       if (learner?.subjects.includes(chosen)) params.set('subject', chosen);
+      if (role === 'student' && next === 'practice' && assignmentId) params.set('assignment', assignmentId);
       navigateTo(pathForView(role, next) + (params.size ? `?${params}` : ''));
     }
     setError('');
@@ -559,7 +560,7 @@ export function Portal() {
       courses: {},
     };
   const nav = admin ? adminNav : operator ? operatorNav : parent ? parentNav :
-    studentNav.filter(([id]) => id !== 'tutor-room' || wallet.data?.features.tutor_text !== false || wallet.data?.features.tutor_voice !== false);
+    studentNav.filter(([id]) => wallet.data?.navigation?.[id] !== false);
   const requestedSubject =
     typeof location.search.subject === 'string'
       ? location.search.subject
@@ -633,28 +634,26 @@ export function Portal() {
           ].includes(view)
         }
         workspaceContext={
-          !admin &&
+          parent &&
           !['security', 'profile', 'community'].includes(view) &&
           child.id && (
             <section
               className="workspace-context"
               aria-label="Learning context"
             >
-              {parent && (
-                <label>
-                  Learner
-                  <select
-                    value={child.id}
-                    onChange={(event) => chooseLearner(event.target.value)}
-                  >
-                    {data.students.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name} · {learnerLevel(item, data.catalog.courseOnlyEnrolment)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              <label>
+                Learner
+                <select
+                  value={child.id}
+                  onChange={(event) => chooseLearner(event.target.value)}
+                >
+                  {data.students.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · {learnerLevel(item, data.catalog.courseOnlyEnrolment)}
+                    </option>
+                  ))}
+                </select>
+              </label>
               {child.subjects.length > 0 && (
                 <label>
                   Subject
@@ -726,7 +725,7 @@ export function Portal() {
             </Link>
           ) : !parent && !operator ? (
             <>
-            {wallet.data && <StudentCoinIndicator wallet={wallet.data} />}
+            {wallet.data && <StudentCoinIndicator wallet={wallet.data} updatedAt={wallet.dataUpdatedAt} />}
             <CommunityNotificationButton
               actorRef={data.user.id}
               open={() => navigateTo('/student/community?section=feed')}
@@ -879,7 +878,11 @@ export function Portal() {
           ) : view === 'tutor-room' && !parent ? (
             <TutorSessions notify={notify} />
           ) : view === 'practice' && !parent ? (
-            <Practice {...props} />
+            <Practice
+              key={location.search.assignment || 'practice'}
+              {...props}
+              assignmentId={typeof location.search.assignment === 'string' ? location.search.assignment : undefined}
+            />
           ) : view === 'flashcards' && !parent ? (
             <StudentFlashcards
               actorRef={data.user.id}

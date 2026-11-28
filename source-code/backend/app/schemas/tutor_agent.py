@@ -16,6 +16,7 @@ class TutorAgentTurnRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     teachingMode: TeachingMode | Literal["auto"] = "auto"
     requestKey: str = Field(min_length=8, max_length=100)
+    guidedSetRef: str | None = Field(default=None, max_length=80)
 
 
 class TutorSignalProposal(BaseModel):

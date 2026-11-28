@@ -19,6 +19,12 @@ export const queryClient = new QueryClient({
   },
 });
 
+export const studentWalletQueryKey = ['student-wallet'] as const;
+
+export function refreshStudentWallet() {
+  void queryClient.invalidateQueries({ queryKey: studentWalletQueryKey });
+}
+
 /** Stop in-flight work before erasing all data owned by the current identity. */
 export async function clearPrivateQueryState() {
   await queryClient.cancelQueries();

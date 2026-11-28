@@ -228,6 +228,17 @@ def complete_turn(db: Session, settings: Settings, principal: Principal, session
     existing = repository.replay(db, session.id, payload.requestKey)
     if existing:
         return _response(existing, existing.response_data)
+    if payload.guidedSetRef:
+        from app.services import tutor_question_sets
+        current = tutor_question_sets.latest(db, session)
+        if (not current or current.public_ref != payload.guidedSetRef or current.status != 'active'
+                or not current.provenance.get('guidedPractice')):
+            raise DomainError('guided_question_changed', 'This Guided Tutor question has changed. Reload Practice before continuing.', 409)
+        reply = tutor_question_sets.handle(db, settings, principal, session,
+            payload.model_copy(update={'teachingMode': 'guided_practice'}), generator)
+        if reply is None:
+            raise DomainError('guided_action_invalid', 'Choose a Guided Tutor action or submit an answer.', 422)
+        return reply
     from app.services import tutor_intent, tutor_personality, tutor_chat_capabilities, tutor_chat_visuals
     if payload.teachingMode == "french_conversation" and session.subject_id != "french":
         raise DomainError("tutor_subject_mode_mismatch", "French conversation is available only in a French session.", 422)

@@ -2,6 +2,7 @@
 import { courseOptions, learnerLevel } from '@/lib/course-enrolment';
 import { AccountTablePagination, useAccountTablePagination } from '@/components/portal/account-table-pagination';
 import { CourseReadiness } from './course-readiness';
+import { StudentNavigationSettings } from './student-navigation-settings';
 import { CreateOperatorAccount, StaffCoinWorkspace } from './student-coins';
 import {
   ExamDocumentWorkflow,
@@ -849,7 +850,10 @@ export function AdminWorkspace(p: Props) {
         </div>
       )}
       {p.view === 'accounts' && (
-        <StaffCoinWorkspace actor={p.data.user.id} admin accountsOnly />
+        <>
+          <StaffCoinWorkspace actor={p.data.user.id} admin accountsOnly />
+          <StudentNavigationSettings actor={p.data.user.id} />
+        </>
       )}
       {p.view === 'units' && (
         <nav

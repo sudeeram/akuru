@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -23,6 +24,18 @@ Admin = Annotated[Principal, Depends(require_roles("admin"))]
 AdminWrite = Annotated[Principal, Depends(require_csrf_roles("admin"))]
 Student = Annotated[Principal, Depends(require_roles("student"))]
 
+# These keys store navigation preferences only. Tutor access uses FEATURES.
+NAVIGATION_LINKS = ("progress", "plan", "subjects", "textbooks", "flashcards", "exams", "community")
+NAVIGATION_PREFIX = "navigation:"
+
+
+def _navigation(db: Session) -> dict[str, bool]:
+    hidden = set(db.scalars(select(StudentFeatureAudience.feature).where(
+        StudentFeatureAudience.feature.in_([NAVIGATION_PREFIX + link for link in NAVIGATION_LINKS]),
+        StudentFeatureAudience.audience == "premier",
+    )))
+    return {link: NAVIGATION_PREFIX + link not in hidden for link in NAVIGATION_LINKS}
+
 
 class Allocation(BaseModel):
     requestId: UUID
@@ -38,6 +51,10 @@ class AccountName(BaseModel):
 
 class Category(BaseModel):
     premier: bool
+
+
+class NavigationVisibility(BaseModel):
+    visible: bool
 
 
 class FeatureAudience(BaseModel):
@@ -108,7 +125,10 @@ def allocations(db: DB, principal: Staff, student: str | None = None,
 
 @router.get("/student/ai-coins")
 def wallet(db: DB, principal: Student):
+    navigation = (dict.fromkeys(NAVIGATION_LINKS, True)
+                  if student_rollout.is_premier(db, principal.user.id) else _navigation(db))
     return {**student_coins.snapshot(db, principal.user.id),
+            "navigation": navigation,
             "features": {feature: student_rollout.allowed(db, principal.user.id, feature)
                          for feature in student_rollout.FEATURES}}
 
@@ -131,7 +151,8 @@ def category(ref: str, payload: Category, db: DB, principal: AdminWrite):
 @router.get("/admin/student-feature-audiences")
 def audiences(db: DB, _: Admin):
     return {**dict.fromkeys(student_rollout.FEATURES, "all"),
-            **{row.feature: row.audience for row in db.scalars(select(StudentFeatureAudience))}}
+            **{row.feature: row.audience for row in db.scalars(select(StudentFeatureAudience).where(
+                StudentFeatureAudience.feature.in_(student_rollout.FEATURES)))}}
 
 
 @router.post("/admin/student-feature-audiences/{feature}")
@@ -143,6 +164,26 @@ def set_audience(feature: str, payload: FeatureAudience, db: DB, principal: Admi
     db.execute(statement.on_conflict_do_update(index_elements=["feature"], set_={"audience": payload.audience}))
     db.add(AuditEvent(actor_id=principal.user.id, action="student.feature_audience_updated",
                       target_type="feature", target_id=feature, event_data=payload.model_dump()))
+    db.commit()
+    return payload
+
+
+@router.get("/admin/student-navigation")
+def get_navigation(db: DB, _: Admin) -> dict[str, bool]:
+    return _navigation(db)
+
+
+@router.post("/admin/student-navigation/{link}", response_model=NavigationVisibility)
+def set_navigation(link: str, payload: NavigationVisibility, db: DB, principal: AdminWrite):
+    if link not in NAVIGATION_LINKS:
+        raise DomainError("navigation_link_not_configurable", "This navigation link cannot be configured.", 404)
+    from sqlalchemy.dialects.postgresql import insert
+
+    audience = "all" if payload.visible else "premier"
+    statement = insert(StudentFeatureAudience).values(feature=NAVIGATION_PREFIX + link, audience=audience)
+    db.execute(statement.on_conflict_do_update(index_elements=["feature"], set_={"audience": audience}))
+    db.add(AuditEvent(actor_id=principal.user.id, action="student.navigation_updated",
+                      target_type="feature", target_id=link, event_data=payload.model_dump()))
     db.commit()
     return payload
 
@@ -168,9 +209,10 @@ def costs(db: DB, _: Admin, student: str | None = None, feature: str | None = No
         query = query.where(AIInvocation.created_at < until)
         ledger = ledger.where(StudentCoinEvent.created_at < until)
     entries = list(db.scalars(ledger))
-    debits = {entry.operation: -entry.coins for entry in entries if entry.kind == "debit"}
+    debits = {(entry.student_id, entry.operation): -entry.coins for entry in entries if entry.kind == "debit"}
     reconciled, uncharged, unknown = Decimal(0), Decimal(0), 0
-    seen_operations = set()
+    estimates_by_operation = defaultdict(Decimal)
+    unpriced_operations = set()
     input_tokens = output_tokens = 0
     provider_calls = {"student": 0, "staffOrPlatform": 0}
     operations = set()
@@ -181,20 +223,43 @@ def costs(db: DB, _: Admin, student: str | None = None, feature: str | None = No
         if ref := call.request_metadata.get("providerOperationId"):
             operations.add(UUID(ref))
         estimate = call.request_metadata.get("estimatedUsd")
-        operation = call.request_metadata.get("operationRef")
+        operation = (call.actor_id, call.request_metadata.get("operationRef"))
         if estimate is None:
             unknown += 1
+            unpriced_operations.add(operation)
         elif role == "student" and debits.get(operation):
-            reconciled += Decimal(estimate)
-            seen_operations.add(operation)
+            estimates_by_operation[operation] += Decimal(estimate)
         else:
             uncharged += Decimal(estimate)
     failed_attempts = sum(1 for _ in db.scalars(select(AIProviderAttempt.id).where(
         AIProviderAttempt.operation_id.in_(operations), AIProviderAttempt.status == "failed"))) if operations else 0
-    attributed_coins = sum(debits[operation] for operation in seen_operations)
+    partially_priced = Decimal(0)
+    usd_by_student = defaultdict(Decimal)
+    coins_by_student = defaultdict(int)
+    for operation, usd in estimates_by_operation.items():
+        if operation in unpriced_operations:
+            partially_priced += usd
+            continue
+        learner_id, _ = operation
+        usd_by_student[learner_id] += usd
+        coins_by_student[learner_id] += debits[operation]
+    reconciled = sum(usd_by_student.values(), Decimal(0))
+    attributed_coins = sum(coins_by_student.values())
+    learners = select(User).where(User.role == "student").order_by(User.display_name, User.public_ref)
+    if student:
+        learners = learners.where(User.public_ref == student)
+    per_student = [
+        {"studentRef": learner.public_ref, "name": learner.display_name,
+         "attributedCoins": coins_by_student[learner.id], "attributedUsd": str(usd_by_student[learner.id]),
+         "usdPer100Coins": str(usd_by_student[learner.id] * 100 / coins_by_student[learner.id])
+                           if coins_by_student[learner.id] else None}
+        for learner in db.scalars(learners)
+    ]
     return {"allocated": sum(e.coins for e in entries if e.kind == "allocation"),
             "spent": sum(debits.values()), "expiredUnused": -sum(e.coins for e in entries if e.kind == "expiry"),
             "studentInvocations": provider_calls["student"], "staffOrPlatformInvocations": provider_calls["staffOrPlatform"],
             "inputTokens": input_tokens, "outputTokens": output_tokens, "unknownEstimates": unknown, "failedRouterAttemptsWithUnknownCost": failed_attempts,
             "attributedCoins": attributed_coins, "attributedUsd": str(reconciled), "unchargedUsd": str(uncharged),
-            "usdPer100Coins": str(reconciled * 100 / attributed_coins) if attributed_coins else None}
+            "partiallyPricedUsd": str(partially_priced),
+            "usdPer100Coins": str(reconciled * 100 / attributed_coins) if attributed_coins else None,
+            "perStudent": per_student}

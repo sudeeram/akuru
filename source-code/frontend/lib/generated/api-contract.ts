@@ -128,6 +128,8 @@ export interface Schemas {
   "GroupMasteryResponse": { "groupLabel": string; "groupCode": string; "groupTitle": string; "subjectId": string; "score": number; "confidence": string; "evidenceWeight": number; "topicCount": number; "explanation": string; "topics": Array<Schemas["TopicMasteryResponse"]>; };
   "GroupResponse": { "groupRef": string; "code": string; "title": string; "summary": string; "sequence": number; "status": string; "topics": Array<Schemas["TopicResponse"]>; "removable": boolean; "totalTopicCount": number; "reviewedTopicCount": number; "publishedTopicCount": number; "studentEligibleTopicCount": number; };
   "GroupSaveRequest": { "code": string; "title": string; "summary"?: string; "sequence": number; };
+  "GuidedPracticeCatalogItem": { "releaseId": string; "paperId": string; "paperTitle": string; "questionLabel": string; "marks": number; "topicRefs": Array<string>; };
+  "GuidedPracticeStart": { "releaseId": string; "requestKey": string; };
   "HintInteractionRequest": { "idempotencyKey": string; };
   "HintInteractionResponse": { "hint": string; "total": number; };
   "IllustrationCreate": { "subjectId": string; "sourceChunkId": string; "title": string; "altText": string; "prompt": string; };
@@ -154,6 +156,7 @@ export interface Schemas {
   "MediaSourceResponse": { "id": string; "subjectId": string; "topicRef": string; "topicCode": string; "topicTitle": string; "groupCode": string; "documentTitle": string; "page": number; "excerpt": string; };
   "MethodStep": { "operator": "divide" | "multiply"; "right": string; "leftValues"?: Array<string>; "allowAnyLeft"?: boolean; };
   "MonohybridFacts": { "kind": "monohybrid_cross"; "dominantAllele": string; "recessiveAllele": string; "parents": Array<string>; "dominantPhenotype": string; "recessivePhenotype": string; "target": "phenotype_ratio" | "dominant" | "recessive" | "male_dominant" | "male_recessive" | "female_dominant" | "female_recessive"; };
+  "NavigationVisibility": { "visible": boolean; };
   "NextTopicRecommendation": { "topic": Schemas["PlanTopicResponse"]; "reason": string; "evidenceRefs": Array<string>; "activity": Schemas["RecommendationActivity"]; "requiresStudentAction"?: boolean; "moveAction": { [key: string]: unknown; }; };
   "NextTopicRequest": { "subjectId": string; "requestKey": string; };
   "NextTopicResponse": { "status": "ready" | "no_evidence" | "no_eligible_topics"; "message": string; "algorithmVersion": string; "contextOperationRef"?: string | null; "contextVersion"?: string | null; "recommendation"?: Schemas["NextTopicRecommendation"] | null; "ranking"?: Array<Schemas["RankedTopic"]>; "tutorBrief"?: Schemas["TutorRecommendationBrief"] | null; };
@@ -317,7 +320,7 @@ export interface Schemas {
   "TripleLineFacts": { "kind": "triple_line_graph"; "xAxis": Schemas["PlotAxis"]; "yAxis": Schemas["PlotAxis"]; "labelA": string; "labelB": string; "points": Array<Schemas["TriplePoint"]>; "labelC": string; };
   "TriplePoint": { "x": number; "yA": number; "yB": number; "yC": number; };
   "TutorAdminPresetsResponse": { "avatars": Array<Schemas["TutorAvatarResponse"]>; "voices": Array<Schemas["TutorVoiceResponse"]>; };
-  "TutorAgentTurnRequest": { "message": string; "teachingMode"?: "explanation" | "questions" | "guided_practice" | "socratic_practice" | "revision" | "exam_technique" | "french_conversation" | "auto"; "requestKey": string; };
+  "TutorAgentTurnRequest": { "message": string; "teachingMode"?: "explanation" | "questions" | "guided_practice" | "socratic_practice" | "revision" | "exam_technique" | "french_conversation" | "auto"; "requestKey": string; "guidedSetRef"?: string | null; };
   "TutorAgentTurnResponse": { "practiceSet"?: Schemas["TutorQuestionSetState"] | null; "topicMatches"?: Array<Schemas["TutorTopicMatch"]>; "answerBasis"?: "grounded" | "supplementary" | "mixed" | "clarification" | "outside_scope" | "uncertain" | null; "teachingSections"?: Array<Schemas["TutorTeachingSection"]>; "retrievalProvenance"?: { [key: string]: unknown; }; "pastPaper"?: Schemas["PastPaperChatState"] | null; "operationRef": string; "turnRef": string; "content": string; "teachingMode": "explanation" | "questions" | "guided_practice" | "socratic_practice" | "revision" | "exam_technique" | "french_conversation"; "citations"?: Array<Schemas["TutorCitation"]>; "followUpChoices"?: Array<string>; "toolResults"?: Array<Schemas["TutorToolResult"]>; "visuals"?: Array<Schemas["TutorVisual"]>; "proposedSignals"?: Array<Schemas["TutorSignalProposal"]>; "provider": string; "model": string; "promptName": string; "promptVersion": string; };
   "TutorAvatarResponse": { "code": string; "name": string; "description": string; "imagePath": string; "presentation": "masculine" | "feminine" | "neutral"; "enabled"?: boolean | null; "sortOrder"?: number | null; };
   "TutorCapabilitiesResponse": { "textEnabled": boolean; "voiceEnabled": boolean; "toolsEnabled": boolean; "blockedReason"?: string | null; };
@@ -334,7 +337,7 @@ export interface Schemas {
   "TutorProfileInput": { "name": string; "presentation": "masculine" | "feminine" | "neutral"; "avatarCode": string; "voiceCode": string; "tone"?: "calm" | "encouraging" | "direct" | "playful"; "friendliness"?: "low" | "medium" | "high"; "enthusiasm"?: "low" | "medium" | "high"; "speed"?: "low" | "medium" | "high"; "communicationCharacter"?: "childlike" | "balanced" | "authoritative"; "explanationDepth"?: "concise" | "standard" | "detailed"; "teachingStyle"?: "guided" | "socratic" | "example_led" | "exam_focused"; };
   "TutorProfileListResponse": { "profiles": Array<Schemas["TutorProfileResponse"]>; };
   "TutorProfileResponse": { "name": string; "presentation": "masculine" | "feminine" | "neutral"; "avatarCode": string; "voiceCode": string; "tone"?: "calm" | "encouraging" | "direct" | "playful"; "friendliness"?: "low" | "medium" | "high"; "enthusiasm"?: "low" | "medium" | "high"; "speed"?: "low" | "medium" | "high"; "communicationCharacter"?: "childlike" | "balanced" | "authoritative"; "explanationDepth"?: "concise" | "standard" | "detailed"; "teachingStyle"?: "guided" | "socratic" | "example_led" | "exam_focused"; "profileRef": string; "version": number; "active": boolean; };
-  "TutorQuestionSetState": { "setRef": string; "status": "active" | "completed" | "abandoned"; "sourceKind": "official" | "generated"; "requestedCount": number; "availableCount": number; "position": number; "completedCount": number; "topicTitles": Array<string>; "question"?: { [key: string]: unknown; } | null; "feedback"?: { [key: string]: unknown; } | null; "answer"?: string | null; "itemStatus": string; "assisted": boolean; "processing"?: boolean; "message"?: string; "summary"?: { [key: string]: unknown; }; };
+  "TutorQuestionSetState": { "setRef": string; "status": "active" | "completed" | "abandoned"; "sourceKind": "official" | "generated"; "requestedCount": number; "availableCount": number; "position": number; "completedCount": number; "topicTitles": Array<string>; "question"?: { [key: string]: unknown; } | null; "feedback"?: { [key: string]: unknown; } | null; "answer"?: string | null; "itemStatus": string; "assisted": boolean; "processing"?: boolean; "guidedPractice"?: boolean; "message"?: string; "summary"?: { [key: string]: unknown; }; };
   "TutorRecommendationBrief": { "instruction": string; "fixedTopicRef": string; "fixedReason": string; "evidenceRefs": Array<string>; };
   "TutorSessionListResponse": { "sessions": Array<Schemas["TutorSessionResponse"]>; };
   "TutorSessionOptionsResponse": { "pilotMode"?: boolean; "subjects": Array<Schemas["TutorSessionSubjectOption"]>; "profiles": Array<Schemas["TutorProfileResponse"]>; };
@@ -447,6 +450,8 @@ export interface ApiOperations {
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/worked-answer-capabilities": { request: unknown; response: unknown };
   "GET /api/v1/admin/student-feature-audiences": { request: unknown; response: unknown };
   "POST /api/v1/admin/student-feature-audiences/{feature}": { request: Schemas["FeatureAudience"]; response: unknown };
+  "GET /api/v1/admin/student-navigation": { request: unknown; response: { [key: string]: boolean; } };
+  "POST /api/v1/admin/student-navigation/{link}": { request: Schemas["NavigationVisibility"]; response: Schemas["NavigationVisibility"] };
   "POST /api/v1/admin/students": { request: Schemas["UpdateStudentRequest"]; response: Schemas["StudentResponse"] };
   "GET /api/v1/admin/students/{student_id}/coverage": { request: unknown; response: Schemas["CoverageDiagnosticResponse"] };
   "GET /api/v1/admin/students/{student_id}/question-pool": { request: unknown; response: Schemas["QuestionPoolDiagnosticResponse"] };
@@ -620,6 +625,7 @@ export interface ApiOperations {
   "POST /api/v1/tutoring/admin/transcripts/{session_ref}/support-access": { request: Schemas["SupportAccessRequest"]; response: Schemas["SupportTranscriptResponse"] };
   "POST /api/v1/tutoring/admin/voices/{code}": { request: Schemas["TutorPresetUpdate"]; response: Schemas["TutorAdminPresetsResponse"] };
   "GET /api/v1/tutoring/capabilities": { request: unknown; response: Schemas["TutorCapabilitiesResponse"] };
+  "GET /api/v1/tutoring/guided-practice/catalog": { request: unknown; response: Array<Schemas["GuidedPracticeCatalogItem"]> };
   "GET /api/v1/tutoring/history/safety-events": { request: unknown; response: Schemas["SafetyEventListResponse"] };
   "GET /api/v1/tutoring/history/summaries": { request: unknown; response: Schemas["TutorSummaryListResponse"] };
   "GET /api/v1/tutoring/options": { request: unknown; response: Schemas["TutorOptionsResponse"] };
@@ -637,6 +643,7 @@ export interface ApiOperations {
   "POST /api/v1/tutoring/sessions/{session_ref}/agent-turns": { request: Schemas["TutorAgentTurnRequest"]; response: Schemas["TutorAgentTurnResponse"] };
   "GET /api/v1/tutoring/sessions/{session_ref}/approved-visuals/{asset_id}": { request: unknown; response: unknown };
   "POST /api/v1/tutoring/sessions/{session_ref}/end": { request: Schemas["TutorEndSessionRequest"]; response: Schemas["TutorSessionResponse"] };
+  "POST /api/v1/tutoring/sessions/{session_ref}/guided-practice": { request: Schemas["GuidedPracticeStart"]; response: Schemas["TutorQuestionSetState"] };
   "POST /api/v1/tutoring/sessions/{session_ref}/learner-context": { request: Schemas["LearnerContextRequest"]; response: Schemas["LearnerContextResponse"] };
   "GET /api/v1/tutoring/sessions/{session_ref}/media/{media_id}": { request: unknown; response: unknown };
   "POST /api/v1/tutoring/sessions/{session_ref}/next-topic": { request: Schemas["NextTopicRequest"]; response: Schemas["NextTopicResponse"] };

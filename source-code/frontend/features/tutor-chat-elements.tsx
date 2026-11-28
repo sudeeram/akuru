@@ -77,7 +77,8 @@ export function TutorMessageContent({
     lines: string[];
     start?: number;
   }[] = [];
-  for (const line of content.replace(/\r\n?/g, '\n').split('\n')) {
+  const formattedContent = content.replace(/^\*\*Textbook-supported explanation\*\*\r?\n(?:\r?\n)?/, '');
+  for (const line of formattedContent.replace(/\r\n?/g, '\n').split('\n')) {
     if (!line.trim()) {
       groups.push({ kind: 'paragraph', lines: [] });
       continue;
@@ -157,7 +158,6 @@ export function TutorTextbookEvidence({
 
 export function TutorAnswerBasis({ basis }: { basis?: string | null }) {
   const labels: Record<string, string> = {
-    grounded: 'Textbook-supported',
     supplementary: 'Additional explanation',
     mixed: 'Textbook + additional explanation',
     clarification: 'Clarification needed',

@@ -27,7 +27,7 @@ def test_limits_and_teaching():
     assert sets.request_spec('Can you ask me a question from igcse chemistry paper?') is None
 
 
-def begin(auth_client,monkeypatch,manual=False):
+def begin(auth_client,monkeypatch,manual=False, *, student_headers=None):
     client,headers,db,root,child,topic,paper,scheme,settings=_ready(auth_client,monkeypatch)
     if manual:
         q=db.scalar(select(OfficialPaperReviewQuestion));data=copy.deepcopy(q.review_data)
@@ -36,8 +36,10 @@ def begin(auth_client,monkeypatch,manual=False):
     r=client.post(root+'/questions/1/chat-release',headers=headers,json={'partLabel':'a','revision':1,'confirmSelfContained':True})
     assert r.status_code==200,r.text
     sh,ref=_login_student(client,child,topic)
-    def send(message,key=None):
-        r=client.post(f'/api/v1/tutoring/sessions/{ref}/agent-turns',headers=sh,json={'message':message,'requestKey':key or uuid.uuid4().hex})
+    if student_headers is not None:
+        student_headers.update(sh)
+    def send(message,key=None, guided_ref=None):
+        r=client.post(f'/api/v1/tutoring/sessions/{ref}/agent-turns',headers=sh,json={'message':message,'requestKey':key or uuid.uuid4().hex,'guidedSetRef':guided_ref})
         assert r.status_code==200,r.text
         return r.json()
     return client,db,child,topic,ref,send
@@ -201,3 +203,74 @@ def test_concept_request_never_substitutes_an_unrelated_paper_question(auth_clie
 ])
 def test_concept_phrase_identification(message, expected):
     assert sets.papers.requested_concept(message) == expected
+
+
+def test_practice_reply_names_each_original_paper_and_distinguishes_generated_questions():
+    from types import SimpleNamespace
+
+    state = SimpleNamespace(
+        sourceKind='official', position=1, availableCount=2, status='active', feedback=None,
+        itemStatus='awaiting_answer', message='',
+        question=dict(origin='Original past-paper question', label='5(b(ii))', marks=2,
+                      sourceLabel='Pearson Edexcel Biology November 2020 1BR past paper', prompt='Fixture question.'),
+    )
+    assert 'November 2020 1BR past paper · Q5(b)(ii) · 2 marks' in sets._description(state)
+    state.position = 2
+    state.question.update(sourceLabel='Pearson Edexcel Biology January 2023 1BR past paper', label='7(a)', marks=1)
+    assert 'January 2023 1BR past paper · Q7(a) · 1 mark**' in sets._description(state)
+    state.sourceKind = 'generated'
+    state.question.update(origin='AKURU-generated exam-style question', label='Generated 2',
+                          sourceLabel='AKURU-generated exam-style question')
+    assert 'AKURU-generated exam-style question · Generated 2 · 1 mark**' in sets._description(state)
+
+
+@pytest.mark.integration
+def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, monkeypatch):
+    from app.models import TutorSession
+
+    headers = {}
+    client, db, child, topic, ref, send = begin(auth_client, monkeypatch, student_headers=headers)
+    session = db.scalar(select(TutorSession).where(TutorSession.public_ref == ref))
+    session.chat_scope = 'subject'
+    db.commit()
+    catalog = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry')
+    assert catalog.status_code == 200, catalog.text
+    item, = catalog.json()
+    assert item['topicRefs'] == [topic.public_ref]
+    assert item['marks'] == 2
+    assert set(item) == {'releaseId', 'paperId', 'paperTitle', 'questionLabel', 'marks', 'topicRefs'}
+
+    route = f'/api/v1/tutoring/sessions/{ref}/guided-practice'
+    payload = {'releaseId': item['releaseId'], 'requestKey': uuid.uuid4().hex}
+    assert client.post(route, json=payload).status_code == 403
+    response = client.post(route, headers=headers, json=payload)
+    assert response.status_code == 201, response.text
+    assert response.json()['guidedPractice']
+    assert 'markingGuidance' not in response.json()['question']
+    assert client.post(route, headers=headers, json=payload).json() == response.json()
+    assert client.post(route, headers=headers, json={**payload, 'requestKey': uuid.uuid4().hex}).status_code == 409
+
+    def invoke(db, settings, principal, request, operation, generator):
+        if request.prompt_name == 'guided_past_paper_help':
+            assert 'final answer' in request.instructions
+            return AIResult(request.output_type(guidance='Look carefully at how many spots appear.'),
+                'fixture', 'fixture-guidance', None, AIUsage(10, 20, 30), 1, 1)
+        return feedback(request)
+
+    monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
+    stale = client.post(f'/api/v1/tutoring/sessions/{ref}/agent-turns', headers=headers, json={
+        'message': 'My answer: stale', 'requestKey': uuid.uuid4().hex, 'guidedSetRef': 'another-set',
+    })
+    assert stale.status_code == 409
+    guided_ref = response.json()['setRef']
+    assert 'Look carefully' in send('Give me a hint', guided_ref=guided_ref)['content']
+    method = send('Explain the method', guided_ref=guided_ref)
+    assert 'Look carefully' in method['content']
+    assert method['practiceSet']['answer'] is None
+    answer = send('My answer: The hint shows there is one spot.', guided_ref=guided_ref)['practiceSet']
+    assert answer['feedback']['score'] == 2
+    assert answer['answer'] == 'The hint shows there is one spot.'
+    assert send('Next question')['practiceSet']['status'] == 'completed'
+    assert client.post(route, headers=headers, json={
+        'releaseId': str(uuid.uuid4()), 'requestKey': uuid.uuid4().hex,
+    }).status_code == 409

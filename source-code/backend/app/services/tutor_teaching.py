@@ -113,6 +113,6 @@ def validate_output(output, allowed_refs, supplementary_allowed):
     if additional: sections.append({'basis': 'supplementary', 'content': additional, 'citationRefs': []})
     parts = []
     for section in sections:
-        if section['basis'] == 'grounded': parts.append('**Textbook-supported explanation**\n\n' + section['content'])
+        if section['basis'] == 'grounded': parts.append(section['content'])
         else: parts.append('**Additional explanation**\n\nThis extends beyond the retrieved textbook evidence; it is not an official Pearson answer.\n\n' + section['content'])
     return '\n\n'.join(parts), sections

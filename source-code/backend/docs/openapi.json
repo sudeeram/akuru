@@ -6602,6 +6602,70 @@
         "title": "GroupSaveRequest",
         "type": "object"
       },
+      "GuidedPracticeCatalogItem": {
+        "properties": {
+          "marks": {
+            "title": "Marks",
+            "type": "integer"
+          },
+          "paperId": {
+            "format": "uuid",
+            "title": "Paperid",
+            "type": "string"
+          },
+          "paperTitle": {
+            "title": "Papertitle",
+            "type": "string"
+          },
+          "questionLabel": {
+            "title": "Questionlabel",
+            "type": "string"
+          },
+          "releaseId": {
+            "format": "uuid",
+            "title": "Releaseid",
+            "type": "string"
+          },
+          "topicRefs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Topicrefs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "releaseId",
+          "paperId",
+          "paperTitle",
+          "questionLabel",
+          "marks",
+          "topicRefs"
+        ],
+        "title": "GuidedPracticeCatalogItem",
+        "type": "object"
+      },
+      "GuidedPracticeStart": {
+        "properties": {
+          "releaseId": {
+            "format": "uuid",
+            "title": "Releaseid",
+            "type": "string"
+          },
+          "requestKey": {
+            "maxLength": 100,
+            "minLength": 8,
+            "title": "Requestkey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "releaseId",
+          "requestKey"
+        ],
+        "title": "GuidedPracticeStart",
+        "type": "object"
+      },
       "HintInteractionRequest": {
         "properties": {
           "idempotencyKey": {
@@ -7713,6 +7777,19 @@
           "target"
         ],
         "title": "MonohybridFacts",
+        "type": "object"
+      },
+      "NavigationVisibility": {
+        "properties": {
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "visible"
+        ],
+        "title": "NavigationVisibility",
         "type": "object"
       },
       "NextTopicRecommendation": {
@@ -14828,6 +14905,18 @@
       },
       "TutorAgentTurnRequest": {
         "properties": {
+          "guidedSetRef": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidedsetref"
+          },
           "message": {
             "maxLength": 8000,
             "minLength": 1,
@@ -15849,6 +15938,11 @@
               }
             ],
             "title": "Feedback"
+          },
+          "guidedPractice": {
+            "default": false,
+            "title": "Guidedpractice",
+            "type": "boolean"
           },
           "itemStatus": {
             "title": "Itemstatus",
@@ -24492,6 +24586,183 @@
           }
         },
         "summary": "Set Audience",
+        "tags": [
+          "student commerce"
+        ]
+      }
+    },
+    "/api/v1/admin/student-navigation": {
+      "get": {
+        "operationId": "get_navigation_api_v1_admin_student_navigation_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Get Navigation Api V1 Admin Student Navigation Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Get Navigation",
+        "tags": [
+          "student commerce"
+        ]
+      }
+    },
+    "/api/v1/admin/student-navigation/{link}": {
+      "post": {
+        "operationId": "set_navigation_api_v1_admin_student_navigation__link__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link",
+            "required": true,
+            "schema": {
+              "title": "Link",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NavigationVisibility"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationVisibility"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Set Navigation",
         "tags": [
           "student commerce"
         ]
@@ -41030,6 +41301,88 @@
         ]
       }
     },
+    "/api/v1/tutoring/guided-practice/catalog": {
+      "get": {
+        "operationId": "guided_practice_catalog_api_v1_tutoring_guided_practice_catalog_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "subjectId",
+            "required": true,
+            "schema": {
+              "title": "Subjectid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GuidedPracticeCatalogItem"
+                  },
+                  "title": "Response Guided Practice Catalog Api V1 Tutoring Guided Practice Catalog Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Guided Practice Catalog",
+        "tags": [
+          "tutoring"
+        ]
+      }
+    },
     "/api/v1/tutoring/history/safety-events": {
       "get": {
         "operationId": "history_safety_api_v1_tutoring_history_safety_events_get",
@@ -42463,6 +42816,110 @@
           }
         },
         "summary": "End Session",
+        "tags": [
+          "tutoring"
+        ]
+      }
+    },
+    "/api/v1/tutoring/sessions/{session_ref}/guided-practice": {
+      "post": {
+        "operationId": "guided_practice_start_api_v1_tutoring_sessions__session_ref__guided_practice_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_ref",
+            "required": true,
+            "schema": {
+              "title": "Session Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidedPracticeStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TutorQuestionSetState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Guided Practice Start",
         "tags": [
           "tutoring"
         ]

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 import { api, errorMessage, type State } from '@/api';
 import { courseOptions } from '@/lib/course-enrolment';
+import { studentWalletQueryKey } from '@/lib/query-client';
 import { Button } from '@/components/ui/button';
 import { FilterToolbar } from '@/components/portal/workspace';
 import { AccountTablePagination, useAccountTablePagination } from '@/components/portal/account-table-pagination';
@@ -22,6 +23,7 @@ type Wallet = {
   textTokens: number;
   usageByFeature?: Record<string, { coins: number; units: number }>;
   features: Record<string, boolean>;
+  navigation?: Record<string, boolean>;
 };
 type Learner = {
   ref: string;
@@ -56,14 +58,21 @@ const date = (value: string | null) =>
 
 export function useStudentWallet(actorId: string | undefined) {
   return useQuery({
-    queryKey: ['student-wallet', actorId],
+    queryKey: [...studentWalletQueryKey, actorId],
     queryFn: () => api<Wallet>('student/ai-coins'),
     enabled: !!actorId,
     refetchInterval: 15_000,
+    refetchOnWindowFocus: 'always',
   });
 }
 
-export function StudentCoinIndicator({ wallet }: { wallet: Wallet }) {
+const walletTimestamp = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'short',
+  timeStyle: 'medium',
+  timeZone: 'Asia/Colombo',
+});
+
+export function StudentCoinIndicator({ wallet, updatedAt }: { wallet: Wallet; updatedAt: number }) {
   const percent = Math.floor(wallet.percent);
   const color = wallet.percent < 10 ? '#ad2435' : wallet.percent < 20 ? '#a65c00' : '#08774c';
   return (
@@ -77,10 +86,27 @@ export function StudentCoinIndicator({ wallet }: { wallet: Wallet }) {
       <div className="coin-indicator-detail">
         <strong>{wallet.balance.toLocaleString()} coins available</strong>
         <span>{wallet.textTokens.toLocaleString()} text tokens used</span>
-        <span>{wallet.expired ? 'Coins expired' : date(wallet.expiresAt)}</span>
+        <span title="Sri Lanka time">
+          {wallet.expiresAt ? <>
+            {wallet.expired ? 'Expired' : 'Expires'}{' '}
+            <time dateTime={wallet.expiresAt}>{walletTimestamp.format(new Date(wallet.expiresAt))}</time>
+          </> : 'No expiry yet'}
+        </span>
+        {updatedAt > 0 && (
+          <span title="Sri Lanka time">
+            Last updated <time dateTime={new Date(updatedAt).toISOString()}>{walletTimestamp.format(updatedAt)}</time>
+          </span>
+        )}
       </div>
     </details>
   );
+}
+
+function formatCoinCost(value: string | null) {
+  if (value === null) return 'No priced usage';
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', maximumFractionDigits: 4,
+  }).format(Number(value));
 }
 
 export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalogue }: {
@@ -129,10 +155,29 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
     enabled: admin && !accountsOnly,
   });
   const costs = useQuery({
-    queryKey: [...key, 'costs', selection, costFilters],
-    queryFn: () => api<Record<string, string | number | null>>(
-      `admin/ai-coins/costs?student=${encodeURIComponent(selection)}&${costFilters}`,
-    ),
+    queryKey: [...key, 'costs', costFilters],
+    queryFn: () => api<{
+      usdPer100Coins: string | null;
+      attributedCoins: number;
+      unknownEstimates: number;
+      allocated: number;
+      spent: number;
+      expiredUnused: number;
+      studentInvocations: number;
+      staffOrPlatformInvocations: number;
+      inputTokens: number;
+      outputTokens: number;
+      failedRouterAttemptsWithUnknownCost: number;
+      attributedUsd: string;
+      unchargedUsd: string;
+      partiallyPricedUsd: string;
+      perStudent: {
+        studentRef: string;
+        name: string;
+        attributedCoins: number;
+        usdPer100Coins: string | null;
+      }[];
+    }>(`admin/ai-coins/costs?${costFilters}`),
     enabled: admin && !accountsOnly,
   });
   const selected = learners.data?.find((learner) => learner.ref === selection);
@@ -162,7 +207,7 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
     void save(() => action(form), success);
   };
   return (
-    <div className={admin ? (accountsOnly ? 'panel coin-workspace coin-workspace-compact' : 'panel coin-workspace') : 'stack'}>
+    <div className={admin ? (accountsOnly ? 'panel coin-workspace coin-workspace-compact' : 'coin-admin-workspace stack') : 'stack'}>
       <h2>{accountsOnly ? 'Learner AI Coins and category' : admin ? 'AI Coins' : 'Account support'}</h2>
       {(error || learners.error || assignments.error || costs.error || audiences.error) &&
         <p role="alert">{error || errorMessage(learners.error || assignments.error || costs.error || audiences.error)}</p>}
@@ -215,8 +260,8 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
         {temporaryPassword && <p><code>{temporaryPassword}</code> <button type="button" onClick={() => setTemporaryPassword('')}>Hide temporary password</button></p>}
       </>}
       </section>}
-      <section className={admin ? 'stack' : 'panel coin-workspace'}>
-        {!admin && <h3>Assign AI Coins</h3>}
+      <section className={accountsOnly ? 'stack' : 'panel coin-workspace'}>
+        {!accountsOnly && <h3>Assign AI Coins</h3>}
       {accountsOnly ? (
         <div className="coin-student-picker">
           <label htmlFor="coin-student-search">Student</label>
@@ -264,7 +309,7 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
           });
           setAllocationId(crypto.randomUUID());
         }, 'AI Coins assigned.')}>
-          {admin && <h3>Assign AI Coins</h3>}
+          {accountsOnly && <h3>Assign AI Coins</h3>}
           <label>Coins<input required type="number" name="coins" min="1" max="1000000" /></label>
           <label>Financial value<input required type="number" name="amount" min="0.01" step="0.01" /></label>
           <label>Currency
@@ -323,7 +368,8 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
         </>}
         <button type="submit" disabled={pending}>Create account</button>
       </form></section>}
-      {audiences.data && <section><h3>Student feature audiences</h3>
+      {audiences.data && <section className="panel coin-workspace"><h3>Student feature audiences</h3>
+        <div className="coin-audience-grid">
         {Object.entries(audiences.data).map(([feature, audience]) => <label key={feature}>
           {feature.replaceAll('_', ' ')}
           <select disabled={pending} value={audience}
@@ -331,8 +377,9 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
             <option value="off">Off</option><option value="premier">Premier only</option><option value="all">All Students</option>
           </select>
         </label>)}
+        </div>
       </section>}
-      {!accountsOnly && <section className={admin ? undefined : 'panel coin-workspace'}><h3>Allocation history</h3>
+      {!accountsOnly && <section className="panel coin-workspace"><h3>Allocation history</h3>
         <div className="admin-table-wrap">
           <table className="admin-table" aria-label="AI Coin allocation history">
             <thead>
@@ -370,8 +417,8 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
           </div>
         </nav>
       </section>}
-      {admin && !accountsOnly && <section><h3>Provider cost reconciliation</h3>
-        <form onSubmit={(event) => {
+      {admin && !accountsOnly && <section className="panel coin-workspace coin-cost-report"><h3>Provider cost reconciliation</h3>
+        <form className="coin-cost-filters" onSubmit={(event) => {
           event.preventDefault();
           const filters = new URLSearchParams();
           new FormData(event.currentTarget).forEach((value, name) => {
@@ -385,10 +432,70 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
           <label>Before<input name="until" type="date" /></label>
           <button>Apply filters</button>
         </form>
-        {costs.data && <dl>{Object.entries(costs.data).map(([field, value]) =>
-          <div key={field}><dt>{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</dt><dd>{value ?? 'Unavailable'}</dd></div>)}</dl>}
+        {costs.data && <>
+          <p>The overall average is weighted by the coins charged for usage with a recorded cost.</p>
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <caption>Estimated API cost per 100 AI Coins</caption>
+              <thead><tr><th scope="col">Student</th><th scope="col">Coins with a cost estimate</th><th scope="col">USD per 100 coins</th></tr></thead>
+              <tbody>
+                <tr>
+                  <th scope="row">All students</th>
+                  <td>{costs.data.attributedCoins.toLocaleString()}</td>
+                  <td>{formatCoinCost(costs.data.usdPer100Coins)}</td>
+                </tr>
+                {(costs.data.perStudent ?? []).map((student) => <tr key={student.studentRef}>
+                  <th scope="row">{student.name}</th>
+                  <td>{student.attributedCoins.toLocaleString()}</td>
+                  <td>{formatCoinCost(student.usdPer100Coins)}</td>
+                </tr>)}
+              </tbody>
+            </table>
+          </div>
+          <div className="coin-metric-groups">
+            <CoinMetrics title="Coin activity" metrics={[
+              ['Coins allocated', costs.data.allocated],
+              ['Coins spent', costs.data.spent],
+              ['Coins expired unused', costs.data.expiredUnused],
+            ]} />
+            <CoinMetrics title="API usage" metrics={[
+              ['Student model calls', costs.data.studentInvocations],
+              ['Staff or platform model calls', costs.data.staffOrPlatformInvocations],
+              ['Input tokens', costs.data.inputTokens],
+              ['Output tokens', costs.data.outputTokens],
+            ]} />
+            <CoinMetrics title="Cost tracking" metrics={[
+              ['Coins with a cost estimate', costs.data.attributedCoins],
+              ['Estimated cost matched to coins', formatCoinCost(costs.data.attributedUsd)],
+              ['Estimated cost without a coin charge', formatCoinCost(costs.data.unchargedUsd)],
+              ['Incomplete matched cost estimates', formatCoinCost(costs.data.partiallyPricedUsd ?? '0')],
+              ['Model calls without a cost estimate', costs.data.unknownEstimates],
+              ['Failed routing attempts with unknown cost', costs.data.failedRouterAttemptsWithUnknownCost],
+            ]} />
+          </div>
+          {costs.data.unknownEstimates > 0 && <p>Some provider calls have no recorded USD estimate. The averages exclude usage without a complete recorded cost.</p>}
+        </>}
       </section>}
     </div>
+  );
+}
+
+function CoinMetrics({ title, metrics }: {
+  title: string;
+  metrics: [label: string, value: string | number][];
+}) {
+  return (
+    <section className="coin-metric-group">
+      <h4>{title}</h4>
+      <dl>
+        {metrics.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{typeof value === 'number' ? value.toLocaleString() : value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

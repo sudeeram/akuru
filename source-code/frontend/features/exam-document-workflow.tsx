@@ -138,8 +138,14 @@ export function ExamDocumentWorkflow({
           </div>
           {scope.steps.length === 4 && (
             <small>
-              Tutor practice · Formal exam:{' '}
-              {scope.formalExamPublished ? 'published' : 'not published'}
+              Tutor practice:{' '}
+              {scope.steps.find((step) => step.number === 4)?.state ===
+              'complete'
+                ? 'fully released'
+                : (scope.steps.find((step) => step.number === 4)?.completed ??
+                      0) > 0
+                  ? 'partially released'
+                  : 'not released'}
             </small>
           )}
         </div>

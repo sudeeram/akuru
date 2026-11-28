@@ -868,3 +868,17 @@ test('curated flashcards are source grounded and offer mastery-based Student stu
   assert.doesNotMatch(flashcards, /Due today/);
   assert.doesNotMatch(flashcards, /source\.sourceUrl/);
 });
+
+test('assignment shortcuts select an owned assignment in independent practice', () => {
+  const source = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
+  const home = source('../features/portal-home.tsx');
+  const portal = source('../app/page.tsx');
+  const practice = source('../features/student.tsx');
+  assert.match(home, /go\('practice', next.subject, next.id\)/);
+  assert.match(practice, /p.go\('practice', a.subject, a.id\)/);
+  assert.match(portal, /params.set\('assignment', assignmentId\)/);
+  assert.match(portal, /key=\{location.search.assignment \|\| 'practice'\}/);
+  assert.match(practice, /useState\(\(\) => !p.assignmentId/);
+  assert.match(practice, /item.id === p.assignmentId && item.studentId === p.child.id/);
+  assert.match(practice, /p.assignedQuestionId \? undefined : qs\[0\]/);
+});

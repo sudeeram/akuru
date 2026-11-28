@@ -264,14 +264,18 @@ def admin_releases(db, paper_id):
 
 
 def require_access(db, settings, principal, session):
+    require_subject_access(db, settings, principal, session.subject_id, session.active_topic_id)
+
+
+def require_subject_access(db, settings, principal, subject_id, topic_id=None):
     # This channel has its own explicit audience switch. It does not broaden the text pilot.
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TEXT,
-        session.subject_id, 'tutor_text', topic_id=session.active_topic_id)
+        subject_id, 'tutor_text', topic_id=topic_id)
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TOOLS,
-        session.subject_id, 'tutor_tools', topic_id=session.active_topic_id)
+        subject_id, 'tutor_tools', topic_id=topic_id)
     if not settings.tutor_past_paper_chat_enabled or principal.user.id not in settings.tutor_past_paper_chat_student_ids:
         raise DomainError('past_paper_chat_not_released', 'Past-paper chat is not enabled for your account yet.', 403)
-    if not db.get(StudentSubject, (principal.user.id, session.subject_id)):
+    if not db.get(StudentSubject, (principal.user.id, subject_id)):
         raise DomainError('subject_not_enrolled', 'Choose one of your enrolled subjects.', 403)
 
 
@@ -283,7 +287,7 @@ def has_eligible_release(db, student_id, subject_id):
     return next(_iter_eligible(db, student_id, subject_id), None) is not None
 
 
-def _iter_eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None, concept=None):
+def _iter_eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=None, concept=None, validate_sources=True):
     coverage = curriculum_plans.student_coverage(db, student_id, subject_id)
     if coverage.status != 'ready':
         raise DomainError('assessment_coverage_not_ready', coverage.message, 409)
@@ -300,7 +304,8 @@ def _iter_eligible(db, student_id, subject_id, *, topic_refs=None, release_ids=N
     yield from (r for r in db.scalars(query).all()
         if r.snapshot['subjectId'] == subject_id and set(r.snapshot['part']['topicRefs']).issubset(allowed & published)
         and r.snapshot['part']['topicRefs'] and (topic_refs is None or set(r.snapshot['part']['topicRefs']).issubset(topic_refs))
-        and (concept_words is None or _part_matches_concept(r, concept_words)) and _live(db, r))
+        and (concept_words is None or _part_matches_concept(r, concept_words))
+        and (not validate_sources or _live(db, r)))
 
 
 def _practice(db, session):

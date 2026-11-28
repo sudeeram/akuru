@@ -1,5 +1,6 @@
 /** Tutor profile, session, practice, history, quota and realtime operations. */
 import { request } from '../core/client';
+import { refreshStudentWallet } from '@/lib/query-client';
 import type {
   NextTopicResult,
   RealtimeCredential,
@@ -12,6 +13,7 @@ import type {
   TutorPractice,
   TutorProfile,
   TutorProfileDraft,
+  TutorQuestionSet,
   TutorQuota,
   TutorQuotaAudit,
   TutorSafetyEvent,
@@ -128,6 +130,8 @@ export const updateRealtimeState = (
   request<unknown>(`tutoring/realtime/${connectionRef}/state`, {
     method: 'POST',
     body: { state, failureCode },
+  }).finally(() => {
+    if (state !== 'connected') refreshStudentWallet();
   });
 export const saveRealtimeTranscriptTurn = (
   connectionRef: string,
@@ -215,11 +219,12 @@ export const addTutorAgentTurn = (
   message: string,
   teachingMode: TutorAgentReply['teachingMode'] | 'auto',
   requestKey: string,
+  guidedSetRef?: string,
 ) =>
   request<TutorAgentReply>(`tutoring/sessions/${sessionRef}/agent-turns`, {
     method: 'POST',
-    body: { message, teachingMode, requestKey },
-  });
+    body: { message, teachingMode, requestKey, guidedSetRef },
+  }).finally(refreshStudentWallet);
 export const getTutorPractice = (sessionRef: string) =>
   request<TutorPractice | null>(`tutoring/sessions/${sessionRef}/practice`);
 export const startTutorPractice = (sessionRef: string, requestKey: string) =>
@@ -250,3 +255,24 @@ export const getTutorSignals = (studentId?: string) =>
   request<{ signals: TutorSignal[] }>(
     `tutoring/signals${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`,
   );
+
+export type GuidedQuestion = {
+  releaseId: string;
+  paperId: string;
+  paperTitle: string;
+  questionLabel: string;
+  marks: number;
+  topicRefs: string[];
+};
+
+export const getGuidedQuestions = (subjectId: string) =>
+  request<GuidedQuestion[]>(`tutoring/guided-practice/catalog?subjectId=${encodeURIComponent(subjectId)}`);
+
+export const getTutorQuestionSet = (sessionRef: string) =>
+  request<TutorQuestionSet | null>(`tutoring/sessions/${sessionRef}/question-set`);
+
+export const startGuidedQuestion = (sessionRef: string, releaseId: string, requestKey: string) =>
+  request<TutorQuestionSet>(`tutoring/sessions/${sessionRef}/guided-practice`, {
+    method: 'POST',
+    body: { releaseId, requestKey },
+  });

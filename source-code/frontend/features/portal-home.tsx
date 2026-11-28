@@ -24,7 +24,7 @@ import { learnerSummary, markedScore } from '@/lib/dashboard-summary';
 type HomeProps = {
   data: State;
   child: Student;
-  go: (view: string, subject?: string) => void;
+  go: (view: string, subject?: string, assignmentId?: string) => void;
 };
 const subjectName = (data: State, id: string) =>
   data.subjects.find((subject) => subject.id === id)?.name ?? id;
@@ -110,11 +110,7 @@ function LearningOverview({
                 (entry) => entry.id === item.id,
               );
               if (assignment) {
-                sessionStorage.setItem(
-                  'akuru-next-question',
-                  assignment.questionId,
-                );
-                go('practice', assignment.subject);
+                go('practice', assignment.subject, assignment.id);
               }
             }}
           />
@@ -231,8 +227,7 @@ export function StudentHome({ data, child, go }: HomeProps) {
   const next = summary.assignments[0];
   const start = () => {
     if (next) {
-      sessionStorage.setItem('akuru-next-question', next.questionId);
-      go('practice', next.subject);
+      go('practice', next.subject, next.id);
     } else if (child.subjects.length) go('practice', child.subjects[0]);
     else go('subjects');
   };

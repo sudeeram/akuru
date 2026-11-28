@@ -351,6 +351,7 @@ export type RealtimeLanguageMode =
   | 'french_pronunciation';
 
 export type TutorQuestionSet = {
+  guidedPractice?: boolean;
   setRef: string; status: 'active' | 'completed' | 'abandoned'; sourceKind: 'official' | 'generated';
   requestedCount: number; availableCount: number; position: number; completedCount: number;
   topicTitles: string[]; processing: boolean; itemStatus: string; assisted: boolean; message: string;

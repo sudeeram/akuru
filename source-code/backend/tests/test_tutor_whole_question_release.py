@@ -25,7 +25,7 @@ def test_release_contract_still_requires_label_and_limits_length():
         ReleasePastPaperPart(partLabel='x' * 41, revision=1, confirmSelfContained=True)
 
 
-@pytest.mark.parametrize('number,label,expected', [('5', '', '5'), ('2', 'b(ii)', '2(b(ii))')])
+@pytest.mark.parametrize('number,label,expected', [('5', '', '5'), ('2', 'b(ii)', '2(b)(ii)')])
 def test_whole_question_display(number, label, expected):
     assert service.question_label(number, label) == expected
 

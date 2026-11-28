@@ -281,3 +281,43 @@ def test_report_two_question_headings_on_one_page_keep_both_associations():
         sections=intake.report_sections(pdf)
         assert sections[1][0]['pages'] == [1]
         assert sections[2][0]['pages'] == [1]
+
+
+@pytest.mark.parametrize('mark', ['2', '2\ncomp', '2\nexp', '2 grad'])
+def test_scheme_skill_code_does_not_hide_answer_and_guidance_columns(monkeypatch, mark):
+    monkeypatch.setattr(intake, 'line_records', lambda pdf: [line('1(a)', page=1), line('Two source criteria', x=150, y=120, page=1)])
+    table = Row(extract=lambda: [['1(a)', 'Two source criteria', 'Accept equivalent wording', mark]])
+    page = Row(find_tables=lambda: Row(tables=[table]), get_text=lambda mode: {'blocks': []})
+    entries = intake.scheme_entries([page])[(1, 'a')]
+    assert entries[0]['answerCells'] == ['Two source criteria']
+    assert entries[0]['guidanceCells'] == ['Accept equivalent wording']
+
+
+@pytest.mark.parametrize('source, expected', [
+    ('The only correct answer is C 7.5\nA is not correct as it is not 2.5', 'C 7.5'),
+    ('The only correct answer is D\nA is not correct as it can divide', 'D'),
+    ('The only correct answer is\nB (quadrat)\nC is incorrect', 'B (quadrat)'),
+])
+def test_inline_official_mc_answer_is_not_lost(source, expected):
+    assert [p['text'] for p in intake.proposed_points(source)] == [expected]
+
+
+def test_native_notation_uses_font_positions_without_guessing_integer_values():
+    spans = [dict(text='1.8 x 10', size=10, flags=0, origin=(10,30)), dict(text='13', size=6, flags=1, origin=(45,26)), dict(text=' (3)', size=10, flags=0, origin=(50,30))]
+    assert intake.notation_line({'spans':spans}) == '1.8 x 10¹³ (3)'
+    spans = [dict(text='H', size=10, flags=0, origin=(10,30)), dict(text='2', size=6, flags=0, origin=(17,33)), dict(text='O', size=10, flags=0, origin=(22,30))]
+    assert intake.notation_line({'spans':spans}) == 'H₂O'
+    assert intake.notation_line({'spans':[dict(text='1013',size=10,flags=0,origin=(10,30))]}) == '1013'
+
+
+def test_table_notation_restoration_stays_bound_to_an_actual_source_line():
+    line = {'spans':[dict(text='Rate / cm',size=10,flags=0,origin=(10,30)),dict(text='3',size=6,flags=1,origin=(60,26))]}
+    page = Row(get_text=lambda mode: {'blocks':[{'type':0,'lines':[line]}]})
+    assert intake.restore_native_notation(page,'Rate / cm3\n1013') == 'Rate / cm³\n1013'
+    assert intake.restore_native_notation(page,'Rate / cm30') == 'Rate / cm30'
+
+
+def test_table_notation_restoration_tolerates_font_run_padding():
+    line = {'spans':[dict(text='2.53 x 10',size=10,flags=0,origin=(10,30)),dict(text='14 ',size=6,flags=1,origin=(60,26)),dict(text=' (2)  ',size=10,flags=0,origin=(70,30))]}
+    page = Row(get_text=lambda mode: {'blocks':[{'type':0,'lines':[line]}]})
+    assert intake.restore_native_notation(page,'2.53 x 1014 (2)\n1014') == '2.53 x 10¹⁴ (2)\n1014'

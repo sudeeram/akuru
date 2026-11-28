@@ -102,7 +102,7 @@ export type FeatureProps = {
   setSubject: (id: string) => void;
   refresh: () => Promise<void>;
   notify: (s: string) => void;
-  go: (view: string, subject?: string) => void;
+  go: (view: string, subject?: string, assignmentId?: string) => void;
   selected: string;
   setSelected: (id: string) => void;
 };

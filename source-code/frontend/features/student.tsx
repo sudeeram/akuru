@@ -21,7 +21,6 @@ import {
   Clock3,
   Download,
   Lightbulb,
-  MessageCircle,
   Upload,
   CalendarDays,
   Check,
@@ -29,7 +28,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { GuidedPractice } from './guided-practice';
 import {
   Dialog,
   DialogContent,
@@ -262,7 +261,28 @@ function useAssessmentTopics(p: FeatureProps) {
   };
 }
 
-export function Practice(p: FeatureProps) {
+type PracticeProps = FeatureProps & { assignmentId?: string };
+
+export function Practice(p: PracticeProps) {
+  const [guided, setGuided] = useState(() => !p.assignmentId &&
+    !p.data.exams.some(exam => exam.status === 'active' && exam.mode === 'practice'));
+  const assignment = p.data.assignments.find(item => item.id === p.assignmentId && item.studentId === p.child.id);
+  const openGuided = () => {
+    if (p.assignmentId) p.go('practice', p.subject);
+    setGuided(true);
+  };
+  return <div className="stack">
+    <nav className="row" aria-label="Practice mode">
+      <Button variant={guided ? 'default' : 'outline'} aria-pressed={guided} onClick={openGuided}>Guided tutor</Button>
+      <Button variant={guided ? 'outline' : 'default'} aria-pressed={!guided} onClick={() => setGuided(false)}>Independent practice</Button>
+    </nav>
+    {guided ? <GuidedPractice key={p.child.id} /> : p.assignmentId && !assignment ? (
+      <Empty title="Assignment unavailable">Open the Study plan to see your current assignments.</Empty>
+    ) : <IndependentPractice {...p} assignedQuestionId={assignment?.questionId} />}
+  </div>;
+}
+
+function IndependentPractice(p: FeatureProps & { assignedQuestionId?: string }) {
   const focus = useAssessmentTopics(p);
   const practice = p.data.exams.find(
     (e) => e.status === 'active' && e.mode === 'practice',
@@ -273,25 +293,16 @@ export function Practice(p: FeatureProps) {
         .map((id) => p.data.questions.find((q) => q.id === id)!)
         .filter(Boolean)
     : [];
-  const [qid, setQid] = useState(() => {
-    const next =
-      typeof window !== 'undefined'
-        ? sessionStorage.getItem('akuru-next-question')
-        : null;
-    if (next) sessionStorage.removeItem('akuru-next-question');
-    return next || qs[0]?.id || '';
-  });
-  const q = qs.find((q) => q.id === qid) || qs[0];
+  const [qid, setQid] = useState(p.assignedQuestionId || qs[0]?.id || '');
+  const q = qs.find((question) => question.id === qid) || (p.assignedQuestionId ? undefined : qs[0]);
   const [answer, setAnswer] = useState(''),
     [hints, setHints] = useState<string[]>([]),
     [file, setFile] = useState<{ id: string; name: string } | null>(null),
     [result, setResult] = useState<Attempt | null>(null),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
-    [explanation, setExplanation] = useState<Lesson | null>(null),
-    [tab, setTab] = useState('answer');
+    [busy, setBusy] = useState(false);
   const activeQuestionId = q?.id;
-  const serverDraft = p.data.drafts?.[activeQuestionId] || '';
+  const serverDraft = activeQuestionId ? p.data.drafts?.[activeQuestionId] || '' : '';
   const previousQuestion = useRef('');
   useEffect(() => {
     const key = p.child.id + ':' + activeQuestionId;
@@ -301,14 +312,12 @@ export function Practice(p: FeatureProps) {
     setHints([]);
     setFile(null);
     setResult(null);
-    setExplanation(null);
     setError('');
-    setTab('answer');
   }, [activeQuestionId, p.child.id, serverDraft]);
   async function hint() {
     setBusy(true);
     try {
-      if (!practice) return;
+      if (!practice || !q) return;
       const r = (await api(
         `assessments/${practice.id}/questions/${q.id}/hint`,
         { idempotencyKey: crypto.randomUUID() },
@@ -326,7 +335,7 @@ export function Practice(p: FeatureProps) {
     setBusy(true);
     setError('');
     try {
-      if (!practice) return;
+      if (!practice || !q) return;
       await api(`assessments/${practice.id}/answers`, {
         questionId: q.id,
         answer,
@@ -379,6 +388,12 @@ export function Practice(p: FeatureProps) {
       setBusy(false);
     }
   }
+  if (!q && p.assignedQuestionId)
+    return (
+      <Empty title="Assigned question unavailable">
+        This question is not available in your active practice. Check your Study plan or ask the person who assigned it.
+      </Empty>
+    );
   if (!q)
     return (
       <Empty title="Start practice">
@@ -501,221 +516,163 @@ export function Practice(p: FeatureProps) {
           </div>
         </section>
         <section className="panel answer-panel">
-          <Tabs value={tab} onValueChange={setTab}>
-            <TabsList>
-              <TabsTrigger value="answer">Your answer</TabsTrigger>
-              <TabsTrigger value="tutor">Guided tutor</TabsTrigger>
-            </TabsList>
-            <TabsContent value="answer">
-              <form onSubmit={submit}>
-                <label className="spaced" htmlFor="answer">
-                  {q.type === 'numeric'
-                    ? 'Your answer and working'
-                    : 'Explain your thinking'}
-                </label>
+          <form onSubmit={submit}>
+            <label className="spaced" htmlFor="answer">
+              {q.type === 'numeric'
+                ? 'Your answer and working'
+                : 'Explain your thinking'}
+            </label>
 {q.answerFormat ? <DeterministicAnswerInput format={q.answerFormat} value={answer} onChange={setAnswer} disabled={!!result}/> : (
-                <Textarea
-                  id="answer"
-                  value={answer}
-                  placeholder={
-                    q.type === 'numeric'
-                      ? `Enter your answer${q.unit ? ' in ' + q.unit : ''}. Add working if you like.`
-                      : 'Write your response here…'
-                  }
-                  onChange={(e) => {
-                    setAnswer(e.target.value);
-                  }}
-                  disabled={!!result}
-                />
+            <Textarea
+              id="answer"
+              value={answer}
+              placeholder={
+                q.type === 'numeric'
+                  ? `Enter your answer${q.unit ? ' in ' + q.unit : ''}. Add working if you like.`
+                  : 'Write your response here…'
+              }
+              onChange={(e) => {
+                setAnswer(e.target.value);
+              }}
+              disabled={!!result}
+            />
 )}
-                <div className="answer-tools">
-                  <label className="upload-button">
-                    <Upload size={16} />
-                    {file ? file.name : 'Upload handwritten working'}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,application/pdf"
-                      disabled={busy || !!result}
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        setBusy(true);
-                        try {
-                          if (!practice) return;
-                          const uploaded = await uploadWorking(
-                            f,
-                            practice.id,
-                            q.id,
-                          );
-                          setFile(uploaded);
-                          p.notify(
-                            uploaded.needsReview
-                              ? 'Working uploaded. AKURU will keep it for review.'
-                              : 'Working uploaded and read by AKURU.',
-                          );
-                        } catch (e: unknown) {
-                          setError(errorMessage(e));
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    />
-                  </label>
-                  <span className="muted small">Image or PDF · up to 5 MB</span>
-                </div>
-                {!result && (
-                  <div className="button-row workspace-sticky-actions">
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        try {
-                          if (!practice) return;
-                          await api(`assessments/${practice.id}/answers`, {
-                            questionId: q.id,
-                            answer,
-                            fileId: file?.id,
-                            idempotencyKey: crypto.randomUUID(),
-                          });
-                          await p.refresh();
-                          p.notify('Draft saved privately to your account.');
-                        } catch (e: unknown) {
-                          setError(errorMessage(e));
-                        }
-                      }}
-                    >
-                      Save draft
-                    </Button>
-                    <Button
-                      variant="outline"
-                      type="button"
-                      onClick={hint}
-                      disabled={busy}
-                    >
-                      <Lightbulb size={16} />
-                      Give me a hint
-                    </Button>
-                    <Button
-                      type="submit"
-                      className="primary"
-                      disabled={busy || (!answer.trim() && !file && !Object.keys(q.drawingFiles || {}).length)}
-                    >
-                      {busy ? 'Saving…' : 'Check my answer'}
-                      <ArrowRight size={16} />
-                    </Button>
-                  </div>
-                )}
-              </form>
-              {!result && practice && q.generatedWorkedAnswerAvailable && <PracticeWorkedAnswer key={q.id} assessmentId={practice.id} questionId={q.id} />}
-              {hints.map((h, i) => (
-                <div className="hint" key={i}>
-                  <Lightbulb size={18} />
-                  <div>
-                    <strong>Hint {i + 1}</strong>
-                    <p>{h}</p>
-                  </div>
-                </div>
-              ))}
-              {practice && <DrawingSubmissions key={q.id} assessmentId={practice.id} questionId={q.id} parts={q.drawingParts} files={q.drawingFiles} disabled={busy || !!result} onSaved={p.refresh} />}
-              {result && (
-                <div className="feedback">
-                  <div className="spread">
-                    <h3>
-                      {result.mark === null
-                        ? 'Your work is saved.'
-                        : 'You’ve got it.'}
-                    </h3>
-                    <Status status={result.status} />
-                  </div>
-                  <p className="spaced">{result.feedback}</p>
-                  {result.mark !== null && (
-                    <strong className="score">
-                      {result.mark} / {result.maxMarks} marks
-                    </strong>
-                  )}
-                  <h3 className="spaced">Worked explanation</h3>
-                  <p className="spaced">{result.explanation}</p>
-                  <ModelAnswerVisuals assessmentId={result.assessmentId} questionId={result.questionId} visuals={result.answerVisuals} />
-                  {result.improvedAnswer && (
-                    <>
-                      <h3 className="spaced">An exam-ready answer</h3>
-                      <p className="preserve">{result.improvedAnswer}</p>
-                    </>
-                  )}
-                  <ol className="steps">
-                    {result.points.map((x, i) => (
-                      <li key={x}>
-                        <span>{i + 1}</span>
-                        {x}
-                      </li>
-                    ))}
-                  </ol>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setResult(null);
-                      setAnswer('');
-                      setHints([]);
-                      setFile(null);
-                    }}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              )}
-            </TabsContent>
-            <TabsContent value="tutor">
-              <div className="tutor-heading">
-                <span className="subject-icon blue">
-                  <MessageCircle />
-                </span>
-                <div>
-                  <h3>Let’s work through it.</h3>
-                  <p>Curated guidance for this example</p>
-                </div>
-              </div>
-              <p>
-                Try a hint first, or open the worked explanation to study the
-                method.
-              </p>
-              <div className="button-row spaced">
-                <Button variant="outline" onClick={hint} disabled={busy}>
-                  <Lightbulb size={15} />
-                  Show a hint
-                </Button>
+            <div className="answer-tools">
+              <label className="upload-button">
+                <Upload size={16} />
+                {file ? file.name : 'Upload handwritten working'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,application/pdf"
+                  disabled={busy || !!result}
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    setBusy(true);
+                    try {
+                      if (!practice || !q) return;
+                      const uploaded = await uploadWorking(
+                        f,
+                        practice.id,
+                        q.id,
+                      );
+                      setFile(uploaded);
+                      p.notify(
+                        uploaded.needsReview
+                          ? 'Working uploaded. AKURU will keep it for review.'
+                          : 'Working uploaded and read by AKURU.',
+                      );
+                    } catch (e: unknown) {
+                      setError(errorMessage(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                />
+              </label>
+              <span className="muted small">Image or PDF · up to 5 MB</span>
+            </div>
+            {!result && (
+              <div className="button-row workspace-sticky-actions">
                 <Button
-                  variant="outline"
+                  variant="ghost"
+                  type="button"
+                  disabled={busy}
                   onClick={async () => {
                     try {
-                      setExplanation(
-                        await api<Lesson>(`lesson?question=${q.id}`),
-                      );
+                      if (!practice || !q) return;
+                      await api(`assessments/${practice.id}/answers`, {
+                        questionId: q.id,
+                        answer,
+                        fileId: file?.id,
+                        idempotencyKey: crypto.randomUUID(),
+                      });
+                      await p.refresh();
+                      p.notify('Draft saved privately to your account.');
                     } catch (e: unknown) {
                       setError(errorMessage(e));
                     }
                   }}
                 >
-                  Explain the method
+                  Save draft
+                </Button>
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={hint}
+                  disabled={busy}
+                >
+                  <Lightbulb size={16} />
+                  Give me a hint
+                </Button>
+                <Button
+                  type="submit"
+                  className="primary"
+                  disabled={busy || (!answer.trim() && !file && !Object.keys(q.drawingFiles || {}).length)}
+                >
+                  {busy ? 'Saving…' : 'Check my answer'}
+                  <ArrowRight size={16} />
                 </Button>
               </div>
-              {hints.map((h, i) => (
-                <div key={i} className="hint">
-                  {h}
-                </div>
-              ))}
-              {explanation && (
-                <div className="feedback">
-                  <p>{explanation.explanation}</p>
-                  <Diagram kind={q.diagram} interactive />
-                </div>
+            )}
+          </form>
+          {!result && practice && q.generatedWorkedAnswerAvailable && <PracticeWorkedAnswer key={q.id} assessmentId={practice.id} questionId={q.id} />}
+          {hints.map((h, i) => (
+            <div className="hint" key={i}>
+              <Lightbulb size={18} />
+              <div>
+                <strong>Hint {i + 1}</strong>
+                <p>{h}</p>
+              </div>
+            </div>
+          ))}
+          {practice && <DrawingSubmissions key={q.id} assessmentId={practice.id} questionId={q.id} parts={q.drawingParts} files={q.drawingFiles} disabled={busy || !!result} onSaved={p.refresh} />}
+          {result && (
+            <div className="feedback">
+              <div className="spread">
+                <h3>
+                  {result.mark === null
+                    ? 'Your work is saved.'
+                    : 'You’ve got it.'}
+                </h3>
+                <Status status={result.status} />
+              </div>
+              <p className="spaced">{result.feedback}</p>
+              {result.mark !== null && (
+                <strong className="score">
+                  {result.mark} / {result.maxMarks} marks
+                </strong>
               )}
-              <p className="source-note">
-                Open-ended AI chat will connect to the future tutor backend.
-                These examples do not send your work to any external service.
-              </p>
-            </TabsContent>
-          </Tabs>
+              <h3 className="spaced">Worked explanation</h3>
+              <p className="spaced">{result.explanation}</p>
+              <ModelAnswerVisuals assessmentId={result.assessmentId} questionId={result.questionId} visuals={result.answerVisuals} />
+              {result.improvedAnswer && (
+                <>
+                  <h3 className="spaced">An exam-ready answer</h3>
+                  <p className="preserve">{result.improvedAnswer}</p>
+                </>
+              )}
+              <ol className="steps">
+                {result.points.map((x, i) => (
+                  <li key={x}>
+                    <span>{i + 1}</span>
+                    {x}
+                  </li>
+                ))}
+              </ol>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setResult(null);
+                  setAnswer('');
+                  setHints([]);
+                  setFile(null);
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
           {error && (
             <div className="error spaced" role="alert">
               {error}
@@ -1732,11 +1689,7 @@ export function Plan(p: FeatureProps) {
                   <button
                     className="text-button spaced"
                     onClick={() => {
-                      sessionStorage.setItem(
-                        'akuru-next-question',
-                        a.questionId,
-                      );
-                      p.go('practice', a.subject);
+                      p.go('practice', a.subject, a.id);
                     }}
                   >
                     {a.completed ? 'Practise again' : 'Open activity'}

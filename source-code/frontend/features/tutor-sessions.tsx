@@ -402,7 +402,7 @@ export function TutorSessions({
                       <strong>
                         {turn.role === 'student' ? 'You' : 'AKURU'}
                       </strong>
-                      <TutorMessageContent content={turn.content} />
+                      <TutorMessageContent content={turn.content} formatted={turn.role === 'assistant'} />
                     </article>
                   ))}
                   {!s.turns.length && <p>No messages in this session.</p>}

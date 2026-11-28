@@ -373,6 +373,7 @@ export function workspaceSearch(search: Record<string, unknown>) {
     'status',
     'kind',
     'learner',
+    'assignment',
     'grade',
     'term',
     'textbook',

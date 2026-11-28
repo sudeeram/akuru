@@ -483,6 +483,25 @@ def approved_chat_visual(session_ref: str, asset_id: uuid.UUID,
 from app.schemas.tutor_question_sets import TutorQuestionSetState
 
 
+from app.schemas.tutor_question_sets import GuidedPracticeCatalogItem, GuidedPracticeStart
+
+
+@router.get('/guided-practice/catalog', response_model=list[GuidedPracticeCatalogItem])
+def guided_practice_catalog(subjectId: str,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)]):
+    from app.services import guided_practice
+    return guided_practice.catalog(db, settings, principal, subjectId)
+
+
+@router.post('/sessions/{session_ref}/guided-practice', response_model=TutorQuestionSetState, status_code=201)
+def guided_practice_start(session_ref: str, payload: GuidedPracticeStart,
+    principal: Annotated[Principal, Depends(require_csrf_roles('student'))],
+    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)]):
+    from app.services import guided_practice
+    return guided_practice.start(db, settings, principal, session_ref, payload)
+
+
 @router.get('/sessions/{session_ref}/question-set', response_model=TutorQuestionSetState | None)
 def question_set_state(session_ref: str,
     principal: Annotated[Principal, Depends(require_roles('student'))],

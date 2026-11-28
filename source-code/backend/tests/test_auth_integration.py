@@ -1854,6 +1854,11 @@ def test_coin_wallet_and_operator_visibility(auth_client):
     report = client.get(f"/api/v1/admin/ai-coins/costs?student={ref}&model=test-model").json()
     assert report["spent"] == report["attributedCoins"] == 2
     assert Decimal(report["usdPer100Coins"]) == Decimal("1.50")
+    overall = client.get("/api/v1/admin/ai-coins/costs?model=test-model").json()
+    assert Decimal(overall["usdPer100Coins"]) == Decimal("1.50")
+    per_student = {row["studentRef"]: row for row in overall["perStudent"]}
+    assert per_student[ref]["attributedCoins"] == 2
+    assert Decimal(per_student[ref]["usdPer100Coins"]) == Decimal("1.50")
     assert client.post(f"{learners_url}/ai-coins", headers=headers, json={
         "coins": 1, "amount": "5", "usdValue": "0.02", "requestId": str(uuid.uuid4()),
     }).status_code == 200
@@ -2078,3 +2083,42 @@ def test_course_only_enrolment_scopes_student_topics_and_preserves_history(auth_
     rows = parent_client.get("/api/v1/state").json()["students"]
     assert {row["id"] for row in rows} == {*(str(value) for value in learners.values()), empty.json()["id"]}
     assert all(not row["grade"] and not row["term"] for row in rows)
+
+
+@pytest.mark.integration
+def test_student_navigation_preferences_only_change_the_regular_menu(auth_client):
+    client, username, password = auth_client
+    path = "/api/v1/admin/student-navigation"
+    assert client.get(path).status_code == 401
+    login = client.post("/api/v1/auth/login", json={"username": username, "password": password})
+    headers = {"X-CSRF-Token": login.json()["csrfToken"]}
+    expected = dict.fromkeys(("progress", "plan", "subjects", "textbooks", "flashcards", "exams", "community"), True)
+    assert client.get(path).json() == expected
+    assert client.post(f"{path}/textbooks", json={"visible": False}).status_code == 403
+    for link in ("today", "profile", "security", "practice", "tutors", "tutor-room"):
+        assert client.post(f"{path}/{link}", headers=headers, json={"visible": False}).status_code == 404
+    assert client.post(f"{path}/textbooks", headers=headers, json={"visible": False}).status_code == 200
+    assert client.get(path).json() == {**expected, "textbooks": False}
+    assert set(client.get("/api/v1/admin/student-feature-audiences").json()) == {"tutor_text", "tutor_voice", "tutor_tools"}
+
+    db = next(app.dependency_overrides[get_db]())
+    suffix = uuid.uuid4().hex
+    parent = User(username=f"nav-parent-{suffix}", display_name="Parent", role="parent",
+                  password_hash=hash_password(password), must_change_password=False)
+    pupil = User(username=f"nav-student-{suffix}", display_name="Student", role="student",
+                 password_hash=hash_password(password), must_change_password=False)
+    db.add_all([parent, pupil])
+    db.flush()
+    db.add(StudentProfile(student_id=pupil.id, parent_id=parent.id))
+    db.commit()
+
+    with TestClient(app, base_url="http://localhost") as student:
+        sign_in = student.post("/api/v1/auth/login", json={"username": pupil.username, "password": password})
+        student_headers = {"X-CSRF-Token": sign_in.json()["csrfToken"]}
+        assert student.get(path).status_code == 403
+        assert student.post(f"{path}/textbooks", headers=student_headers, json={"visible": True}).status_code == 403
+        assert student.get("/api/v1/student/ai-coins").json()["navigation"] == {**expected, "textbooks": False}
+        assert student.get("/api/v1/student/textbooks").status_code == 200
+        assert client.post(f"/api/v1/admin/learners/{pupil.public_ref}/premier", headers=headers,
+                           json={"premier": True}).status_code == 200
+        assert student.get("/api/v1/student/ai-coins").json()["navigation"] == expected

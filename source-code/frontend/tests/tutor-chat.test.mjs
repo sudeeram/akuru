@@ -277,10 +277,13 @@ test('teaching basis labels distinguish supplementary material and preserve lega
     render(TutorAnswerBasis, { basis: 'mixed' }),
     /Textbook.*additional/i,
   );
-  assert.match(
-    render(TutorAnswerBasis, { basis: 'grounded' }),
-    /Textbook-supported/,
-  );
+  assert.equal(render(TutorAnswerBasis, { basis: 'grounded' }), '');
+  const legacy = render(TutorMessageContent, {
+    content: '**Textbook-supported explanation**\n\nGrounded reply.\n\n**Additional explanation**\n\nExtra context.',
+  });
+  assert.doesNotMatch(legacy, /Textbook-supported/);
+  assert.match(legacy, /Grounded reply/);
+  assert.match(legacy, /Additional explanation/);
 });
 
 

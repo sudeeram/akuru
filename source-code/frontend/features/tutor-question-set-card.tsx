@@ -7,8 +7,8 @@ import { LearningImage } from './learning-media';
 import { TutorQuestionContent } from './tutor-question-content';
 import { TutorMessageContent } from './tutor-chat-elements';
 
-export function TutorQuestionSetCard({value, busy, send}: {
-  value: TutorQuestionSet; busy: boolean; send: (text: string) => Promise<void>;
+export function TutorQuestionSetCard({value, busy, send, nextLabel}: {
+  value: TutorQuestionSet; busy: boolean; send: (text: string) => Promise<boolean | void>; nextLabel?: string;
 }) {
   const [draft, setDraft] = useState('');
   const q = value.question;
@@ -22,8 +22,8 @@ export function TutorQuestionSetCard({value, busy, send}: {
     <header>
       <small>{value.sourceKind === 'generated' ? 'AKURU-GENERATED EXAM-STYLE PRACTICE' : 'ORIGINAL PAST-PAPER PRACTICE'}</small>
       <h3>{value.topicTitles.join(' · ')}</h3>
-      <p>Question {Math.min(value.position, value.availableCount)} of {value.availableCount} · {value.completedCount} completed · {value.status}</p>
-      <progress aria-label="Practice set progress" value={value.completedCount} max={value.availableCount} style={{width: '100%'}} />
+      {!value.guidedPractice && <><p>Question {Math.min(value.position, value.availableCount)} of {value.availableCount} · {value.completedCount} completed · {value.status}</p>
+      <progress aria-label="Practice set progress" value={value.completedCount} max={value.availableCount} style={{width: '100%'}} /></>}
       {value.message && <output>{value.message}</output>}
     </header>
     {value.status === 'active' && q && <>
@@ -37,7 +37,7 @@ export function TutorQuestionSetCard({value, busy, send}: {
       {value.answer !== null && <details><summary>Your saved response</summary><p style={{whiteSpace: 'pre-wrap'}}>{value.answer}</p></details>}
       {waiting && <form className="stack" onSubmit={async event => {
         event.preventDefault();
-        if (draft.trim() && !busy) { await send(`My answer: ${draft.trim()}`); setDraft(''); }
+        if (draft.trim() && !busy && await send(`My answer: ${draft.trim()}`) !== false) setDraft('');
       }}>
         <label htmlFor="practice-set-answer">Your answer</label>
         <textarea id="practice-set-answer" rows={4} maxLength={7500} value={draft} disabled={busy || value.processing}
@@ -69,16 +69,17 @@ export function TutorQuestionSetCard({value, busy, send}: {
       {!q && <Button disabled={busy} onClick={() => void send('Retry generation')}>Retry generation</Button>}
       {value.itemStatus === 'feedback_unavailable' && <Button disabled={busy} onClick={() => void send('Retry feedback')}>Retry feedback</Button>}
       {waiting && <>
-        <Button disabled={busy} variant="outline" onClick={() => void send('Give me a hint')}>Hint</Button>
+        <Button disabled={busy} variant="outline" onClick={() => void send('Give me a hint')}>{value.guidedPractice ? 'Show a hint' : 'Hint'}</Button>
+        {value.guidedPractice && <Button disabled={busy} variant="outline" onClick={() => void send('Explain the method')}>Explain the method</Button>}
         <Button disabled={busy} variant="outline" onClick={() => void send('Show answer')}>Show answer</Button>
         <Button disabled={busy} variant="outline" onClick={() => void send('Skip question')}>Skip</Button>
       </>}
       {['feedback', 'revealed', 'skipped'].includes(value.itemStatus) && <Button disabled={busy} onClick={() => { setDraft(''); void send('Next question'); }}>
-        {value.position >= value.availableCount ? 'Complete set' : 'Next question'}
+        {nextLabel ?? (value.position >= value.availableCount ? 'Complete set' : 'Next question')}
       </Button>}
       <Button disabled={busy} variant="outline" onClick={() => {
         if (window.confirm('Stop this set? Your saved answers and feedback will remain in your history.')) void send('Stop practice');
-      }}>Stop set</Button>
+      }}>{value.guidedPractice ? 'Stop practice' : 'Stop set'}</Button>
     </div>}
     {value.status !== 'active' && <div><p>
       Indicative total for unassisted scored answers: {value.summary.indicativeMarks || 0}/{value.summary.maximumMarks || 0}.

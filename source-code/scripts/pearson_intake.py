@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pymupdf
 
-VERSION = 'pearson-native-layout-v1.2'
+VERSION = 'pearson-native-layout-v1.3'
 TOTAL = re.compile(r'Total for Question\s*(\d+)\s*=\s*(\d+)\s*marks', re.I)
 LABEL = re.compile(r'^\(([a-z]+)\)\s*(?:\(([ivx]+)\))?\s*', re.I)
 FURNITURE = re.compile(r'DO\s+NOT\s+WRITE|Turn over|^\*?P\d{5,}[A-Z]?\d*\*?$|Total for (?:Question|paper)|^Answer ALL questions|^Some questions must|^answer, put a line|^and then mark|^BLANK PAGE', re.I)
@@ -84,13 +84,47 @@ def apply_identity_overrides(rows, overrides=None):
     return rows
 
 
+def notation_line(line):
+    """Retain numeric raised/lowered spans; never infer notation from value alone."""
+    spans=line.get('spans',[])
+    if not spans:return ''
+    size=max(s.get('size',0) for s in spans)
+    bases=[s.get('origin',(0,0))[1] for s in spans if s.get('size',0)>=size*.9]
+    baseline=sorted(bases)[len(bases)//2] if bases else 0
+    upper=str.maketrans('0123456789+-−–()','⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁻⁽⁾')
+    lower=str.maketrans('0123456789+-−–()','₀₁₂₃₄₅₆₇₈₉₊₋₋₋₍₎')
+    result=[]
+    for span in spans:
+        text=span.get('text','');small=span.get('size',size)<size*.85
+        offset=span.get('origin',(0,baseline))[1]-baseline
+        if re.fullmatch(r'\s*[0-9+−–()\-]+\s*',text):
+            if span.get('flags',0)&1 or (small and offset < -1):text=text.translate(upper)
+            elif small and offset > 1:text=text.translate(lower)
+        result.append(text)
+    return ''.join(result)
+
+
+def restore_native_notation(page,text):
+    for block in page.get_text('dict').get('blocks',[]):
+        if block.get('type')!=0:continue
+        for line in block['lines']:
+            raw=''.join(s.get('text','') for s in line['spans']);styled=notation_line(line)
+            if raw!=styled and raw.strip():
+                # Table extraction collapses font-run spaces and strips padding.
+                # Match only this proven source line, without crossing cell lines.
+                pattern=r'(?<!\w)'+r'[^\S\n]+'.join(re.escape(token) for token in raw.strip().split())+r'(?!\w)'
+                replacement=re.sub(r'[^\S\n]+',' ',styled.strip())
+                text=re.sub(pattern,lambda match: replacement,text)
+    return text
+
+
 def line_records(pdf):
     records=[]
     for number,page in enumerate(pdf,1):
         for block in page.get_text('dict')['blocks']:
             if block.get('type')!=0:continue
             for line in block['lines']:
-                text=''.join(s['text'] for s in line['spans']).strip()
+                text=notation_line(line).strip()
                 x0,y0,x1,y1=line['bbox']
                 if not text or x0<25 or x0>page.rect.width-55 or y0>page.rect.height-55:continue
                 if FURNITURE.search(text) or re.fullmatch(r'[.\s\u2026]{4,}',text) or re.fullmatch(r'\d*\s*\.{5,}\s*',text):continue
@@ -169,7 +203,7 @@ def scheme_entries(pdf):
     for page_number,page in enumerate(pdf,1):
         for table in page.find_tables().tables:
             for row in table.extract():
-                cells=[cell.strip() for cell in row if cell and cell.strip()]
+                cells=[restore_native_notation(page,cell).strip() for cell in row if cell and cell.strip()]
                 if not cells:continue
                 match=re.fullmatch(r'(\d+)?\s*((?:\([a-zivx]+\)\s*)*)',cells[0],re.I)
                 if not match or not (match[1] or match[2]):continue
@@ -178,7 +212,9 @@ def scheme_entries(pdf):
                     (not match[1] or key[0]==int(match[1])) and any(page_number in v['pages'] for v in values)]
                 if len(candidates)!=1 or len(cells)<3:continue
                 mark=cells[-1]
-                if not re.fullmatch(r'\d+',mark):continue
+                # Older Pearson schemes add an assessment-skill code below the
+                # numeric mark (for example "1\ncomp"). It is not answer text.
+                if not re.fullmatch(r'\d+(?:\s+[A-Za-z]+)*',mark):continue
                 for item in out[candidates[0]]:
                     if page_number in item['pages']:
                         item.setdefault('answerCells',[]).append(cells[1])
@@ -191,7 +227,8 @@ def proposed_points(answer):
     answer=answer.replace('\uf0b7','•')
     if not answer.strip():return []
     if 'only correct answer' in answer.lower():
-        candidates=[next((line.strip() for line in answer.splitlines() if re.match(r'^\s*[A-D]\s+(?!is not|is incorrect|is not correct)',line,re.I)), '')]
+        correct=re.search(r'only correct answer\s+is\s*([A-D])\b([^\n]*)',answer,re.I)
+        candidates=[(correct[1].upper()+' '+correct[2].strip()).strip()] if correct else [next((line.strip() for line in answer.splitlines() if re.match(r'^\s*[A-D]\s+(?!is not|is incorrect|is not correct)',line,re.I)), '')]
     elif re.search(r'(?m)^\s*[A-D]\s*\(',answer):
         candidates=[next(line.strip() for line in answer.splitlines() if re.match(r'^\s*[A-D]\s*\(',line))]
     else:

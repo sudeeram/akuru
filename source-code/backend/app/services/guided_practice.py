@@ -1,0 +1,73 @@
+"""Browse released exam metadata and start an exact practice item."""
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from app.errors import DomainError
+from app.models import Assessment, TutorQuestionSet
+from app.services import tutor_past_papers as papers, tutor_question_sets as sets, tutor_sessions
+
+
+def catalog(db, settings, principal, subject_id):
+    papers.require_subject_access(db, settings, principal, subject_id)
+    choices = tutor_sessions.options(db, principal.user.id, settings)
+    subject = next((item for item in choices.subjects if item.id == subject_id), None)
+    if not subject:
+        return []
+    refs = {topic.topicRef for topic in subject.topics}
+    # Browse only metadata. Starting an item revalidates current source evidence
+    # and access against the exact release before exposing question wording.
+    releases = papers.selection_pool(papers._iter_eligible(
+        db, principal.user.id, subject_id, topic_refs=refs, validate_sources=False,
+    ))
+    return [{
+        'releaseId': str(release.id),
+        'paperId': release.snapshot['paperId'],
+        'paperTitle': release.snapshot['paperTitle'],
+        'questionLabel': papers.question_label(release.snapshot['number'], release.part_label),
+        'marks': release.snapshot['part']['marks'],
+        'topicRefs': release.snapshot['part']['topicRefs'],
+    } for release in releases]
+
+
+def start(db, settings, principal, session_ref, payload):
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True)
+    tutor_sessions._require_active(session)
+    papers.require_access(db, settings, principal, session)
+    if session.chat_scope != 'subject':
+        raise DomainError('guided_practice_subject_chat', 'Start a Subject chat to use Guided Practice.', 409)
+    replay = db.scalar(select(TutorQuestionSet).where(
+        TutorQuestionSet.session_id == session.id, TutorQuestionSet.request_key == payload.requestKey))
+    if replay:
+        if not replay.provenance.get('guidedPractice') or replay.items[0].get('releaseId') != str(payload.releaseId):
+            raise DomainError('practice_request_conflict', 'That request already started a different question.', 409)
+        sets._check(db, settings, principal, session, replay)
+        return sets._state(replay)
+    previous = sets.latest(db, session)
+    if previous and previous.status == 'active':
+        raise DomainError('practice_set_active', 'Finish or stop your current Tutor practice before opening another question.', 409)
+    if db.scalar(select(Assessment.id).where(
+            Assessment.student_id == principal.user.id, Assessment.status == 'active',
+            Assessment.ends_at > datetime.now(timezone.utc)).limit(1)):
+        raise DomainError('practice_answer_pending', 'Finish or stop your active assessment before opening another question.', 409)
+    options = tutor_sessions.options(db, principal.user.id, settings)
+    subject = next((item for item in options.subjects if item.id == session.subject_id), None)
+    topics = {topic.topicRef: topic.title for topic in subject.topics} if subject else {}
+    releases = papers.eligible(db, principal.user.id, session.subject_id,
+        release_ids=(payload.releaseId,), topic_refs=set(topics))
+    if not releases:
+        raise DomainError('practice_question_unavailable', 'This question is no longer released for you. Refresh the question list.', 409)
+    release = releases[0]
+    refs = release.snapshot['part']['topicRefs']
+    row = TutorQuestionSet(
+        public_ref=f'tutor_set_{uuid.uuid4().hex}', session_id=session.id,
+        student_id=principal.user.id, request_key=payload.requestKey,
+        source_kind='official', requested_count=1, position=0, topic_refs=refs,
+        items=[sets._official_item(release, session, db)],
+        provenance={'guidedPractice': True, 'topicTitles': [topics[ref] for ref in refs]},
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return sets._state(row)

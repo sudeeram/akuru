@@ -247,7 +247,7 @@ export function LandingPage() {
                     <h3>Start with your subject</h3>
                     <p>
                       Open the topics and resources made available for your
-                      course, grade and term.
+                      course and enrolled subjects.
                     </p>
                   </div>
                 </li>

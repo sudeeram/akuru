@@ -1,3 +1,4 @@
+import uuid
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -63,5 +64,24 @@ class TutorQuestionSetState(BaseModel):
     itemStatus: str
     assisted: bool
     processing: bool = False
+    guidedPractice: bool = False
     message: str = ''
     summary: dict = Field(default_factory=dict)
+
+class GuidedPracticeStart(BaseModel):
+    releaseId: uuid.UUID
+    requestKey: str = Field(min_length=8, max_length=100)
+
+
+class GuidedPracticeHelp(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    guidance: str = Field(min_length=10, max_length=2200)
+
+
+class GuidedPracticeCatalogItem(BaseModel):
+    releaseId: uuid.UUID
+    paperId: uuid.UUID
+    paperTitle: str
+    questionLabel: str
+    marks: int
+    topicRefs: list[str]
