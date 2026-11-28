@@ -1,6 +1,7 @@
 'use client';
 import { DeterministicAnswerInput } from './deterministic-answer-input';
 
+import { formatTutorQuestionLabel } from '@/lib/tutor-question-format';
 import { tutorLearningContextChanged } from '@/lib/tutor-session-context';
 import { request } from '@/api/core/client';
 import { TutorQuestionSetCard } from './tutor-question-set-card';
@@ -534,6 +535,13 @@ export function TutorSessions({
               );
               const date = new Date(turn.createdAt);
               const hasTime = !Number.isNaN(date.getTime());
+              const selectedPaper = turn.structured?.pastPaper;
+              const usesCurrentPracticeCard = !questionSet && !!pastPaper && !!selectedPaper &&
+                selectedPaper.practice.practiceRef === pastPaper.practice.practiceRef &&
+                turn.structured.toolResults?.some((tool) => tool.summary === 'Past-paper chat action: select');
+              const turnContent = usesCurrentPracticeCard
+                ? `**${selectedPaper.paperTitle} · Q${formatTutorQuestionLabel(selectedPaper.questionLabel)} · ${selectedPaper.practice.question.marks} marks**\n\nRead the question and its visual in the practice card below.`
+                : turn.content;
               return (
                 <article
                   key={turn.turnRef}
@@ -580,7 +588,7 @@ export function TutorSessions({
                         />
                       )}
                       <TutorMessageContent
-                        content={turn.content}
+                        content={turnContent}
                         formatted={turn.role === 'assistant'}
                       />
                     </div>

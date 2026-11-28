@@ -310,6 +310,7 @@ export type TutorPractice = {
     equations: string[];
     assetIds: string[];
     assetDescriptions?: Record<string, string>;
+    visualPlacements?: Record<string, string[]>;
     answer: string;
     result?: AssessmentResult | null;
   };
@@ -355,7 +356,7 @@ export type TutorQuestionSet = {
   topicTitles: string[]; processing: boolean; itemStatus: string; assisted: boolean; message: string;
   answer: string | null;
   question: { prompt: string; sharedStem?: string; marks: number; label: string; sourceLabel: string;
-    origin: string; assets?: {url: string; alt: string}[];
+    origin: string; assets?: {url: string; alt: string; placement?: 'shared' | 'subpart'}[];
     answerAssets?: {url: string; alt: string; origin: string; caption: string}[];
     markingGuidance?: {code: string; text: string}[]; suggestedAnswer?: string;
     alternatives?: string[]; examinerAdvice?: string[] } | null;

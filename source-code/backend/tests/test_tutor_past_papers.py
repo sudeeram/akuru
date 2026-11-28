@@ -297,3 +297,7 @@ def test_renewed_release_does_not_duplicate_student_selection_or_remove_history(
     chosen=selection_pool(source)
     assert set(r.id for r in chosen)=={renewed.id,other.id}
     assert source==[old,renewed,other]  # Existing practice still has its historical release.
+
+@pytest.mark.parametrize("part,expected", [("", "5"), ("b", "5(b)"), ("b(ii)", "5(b)(ii)")])
+def test_nested_part_labels_follow_exam_notation(part, expected):
+    assert service.question_label(5, part) == expected

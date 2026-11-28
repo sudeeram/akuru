@@ -161,6 +161,23 @@ for (const [name,target] of Object.entries({'react':reactURL,'react/jsx-runtime'
 cardStubs['react']=reactURL;
 cardStubs['@/components/ui/button']=controls;
 cardStubs['./deterministic-answer-input']=url(answerSource);
+const questionFormatURL = url(ts.transpileModule(
+    readFileSync(new URL('../lib/tutor-question-format.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.ES2022 } },
+  ).outputText);
+cardStubs['@/lib/tutor-question-format'] = questionFormatURL;
+let questionContentSource = ts.transpileModule(
+  readFileSync(new URL('../features/tutor-question-content.tsx', import.meta.url), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.ES2022, jsx: ts.JsxEmit.ReactJSX } },
+).outputText;
+for (const [name, target] of [
+  ['@/lib/tutor-question-format', questionFormatURL],
+  ['react/jsx-runtime', import.meta.resolve('react/jsx-runtime')],
+]) {
+  questionContentSource = questionContentSource.replaceAll(`'${name}'`, JSON.stringify(target)).replaceAll(JSON.stringify(name), JSON.stringify(target));
+}
+const questionContentURL = url(questionContentSource);
+cardStubs['./tutor-question-content'] = questionContentURL;
 let cardSource = ts.transpileModule(
   readFileSync(
     new URL('../features/tutor-past-paper-card.tsx', import.meta.url),
@@ -293,4 +310,42 @@ test('deterministic practice offers labelled answer controls without rubric leak
   assert.equal((html.match(/<input/g)||[]).length,3);
   assert.match(html,/Submit final answer/);
   assert.doesNotMatch(html,/Secret scheme guidance|acceptedAliases|correctAnswer/);
+});
+
+test('reviewed graph sits between the setup and instruction and legacy ticks stay in the visual', async () => {
+  const { tutorQuestionLayout, formatTutorQuestionLabel } = await import(questionFormatURL);
+  const intro = 'Urease acts on urine to produce ammonia.\nThe graph shows how pH affects the activity of urease.';
+  const prompt = `${intro}\n6\n5\n4\nUrease activity in\n3\narbitrary units\n2\n1\n0\npH\nExplain the activity of urease at pH 8.5`;
+  const alt = 'Graph. Visible source labels/text: 6 5 4 3 2 1 0 Urease activity in arbitrary units pH.';
+  assert.deepEqual(tutorQuestionLayout(prompt, [alt]), {
+    beforeVisuals: intro,
+    afterVisuals: 'Explain the activity of urease at pH 8.5',
+  });
+  assert.equal(tutorQuestionLayout(prompt, []).beforeVisuals, prompt);
+  assert.match(tutorQuestionLayout(prompt, ['Graph with no verified labels']).beforeVisuals, /arbitrary units/);
+  assert.equal(formatTutorQuestionLabel('5(b(ii))'), '5(b)(ii)');
+  assert.equal(formatTutorQuestionLabel('5(b)(ii)'), '5(b)(ii)');
+});
+
+test('the chromosome question displays a labelled answer table and preserves all choices', async () => {
+  const { TutorQuestionContent } = await import(questionContentURL);
+  const html = render(TutorQuestionContent, {
+    content: 'Which row shows the correct values?\n\nRow | Pollen grain nucleus | Root cell nucleus\nA | 6 | 6\nB | 6 | 12\nC | 12 | 6\nD | 12 | 12',
+  });
+  assert.match(html, /<table[^>]*aria-label="Answer options"/);
+  assert.match(html, /<th scope="col">Pollen grain nucleus<\/th>/);
+  assert.match(html, /<th scope="row">B<\/th><td>6<\/td><td>12<\/td>/);
+  assert.equal((html.match(/scope="row"/g) || []).length, 4);
+});
+
+test('karyotype formatting keeps the instruction and leaves chromosome labels inside the visual', async () => {
+  const { tutorQuestionLayout } = await import(questionFormatURL);
+  const cue = 'The diagram shows the karyotype of a fetus cell.';
+  const instruction = 'Give two conclusions you can make from this karyotype.';
+  const prompt = [cue, ...Array.from({ length: 22 }, (_, i) => String(i + 1)), 'XX', instruction].join('\n');
+  assert.deepEqual(tutorQuestionLayout(prompt, ['Complete fetal karyotype with numbered chromosome pairs.']), {
+    beforeVisuals: cue,
+    afterVisuals: instruction,
+  });
+  assert.equal(tutorQuestionLayout(prompt, []).beforeVisuals, prompt);
 });

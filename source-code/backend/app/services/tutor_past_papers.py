@@ -147,7 +147,10 @@ def validate_release(db, workspace, question, label, *, require_curriculum=False
 
 
 def question_label(number, part_label):
-    return f"{number}({part_label})" if part_label else str(number)
+    if not part_label:
+        return str(number)
+    first, separator, rest = part_label.partition("(")
+    return f"{number}({first})" + (separator + rest if separator else "")
 
 
 def release_part(db, principal, paper_id, number, payload, *, automatic=False, commit=True):
@@ -333,6 +336,9 @@ def state(db, settings, principal, session):
         result.question = result.question.model_copy(update={'generatedWorkedAnswerAvailable': False})
     sources = []
     snap = release.snapshot
+    result.question = result.question.model_copy(update={
+        'visualPlacements': {**result.question.visualPlacements, 'shared': snap['sharedVisuals']},
+    })
     for kind, version_key, source_key in [('Paper','paperVersionId','paperSources'),
         ('Marking scheme','schemeVersionId','schemeSources'), ('Examiner report','reportVersionId','reportSources')]:
         # Whole scheme/report pages can expose answers for unreleased siblings.
@@ -482,7 +488,7 @@ def select_question(db, settings, principal, session, key, message):
         'drawingParts': [part['label']] if part['responseType'] == 'drawing' else [],
         'tutorSessionRef': session.public_ref, 'releaseId': str(release.id), 'sourceHash': release.fingerprint}
     question = AssessmentQuestion(assessment_id=assessment.id, sequence=1, tutor_paper_release_id=release.id,
-        source_document_version_id=uuid.UUID(snap['paperVersionId']), question_number=f"{snap['number']}({part['label']})",
+        source_document_version_id=uuid.UUID(snap['paperVersionId']), question_number=question_label(snap["number"], part["label"]),
         prompt=part['prompt'], shared_stem=snap['sharedStem'], marks=part['marks'], equations=[], asset_ids=ids,
         source_locations=part['paperSources'], rubric=rubric, topic_ids=[str(t.id) for t in topics],
         topic_weights={str(t.id): 100 // len(topics) + (1 if i < 100 % len(topics) else 0) for i,t in enumerate(topics)})

@@ -1,8 +1,10 @@
 'use client';
+import { formatTutorQuestionLabel, tutorQuestionLayout } from '@/lib/tutor-question-format';
 import { useState } from 'react';
 import type { TutorQuestionSet } from '@/api/tutoring/tutor.types';
 import { Button } from '@/components/ui/button';
 import { LearningImage } from './learning-media';
+import { TutorQuestionContent } from './tutor-question-content';
 import { TutorMessageContent } from './tutor-chat-elements';
 
 export function TutorQuestionSetCard({value, busy, send}: {
@@ -10,6 +12,10 @@ export function TutorQuestionSetCard({value, busy, send}: {
 }) {
   const [draft, setDraft] = useState('');
   const q = value.question;
+  const sharedAssets = q?.assets?.filter((asset) => asset.placement === 'shared') ?? [];
+  const partAssets = q?.assets?.filter((asset) => asset.placement !== 'shared') ?? [];
+  const shared = tutorQuestionLayout(q?.sharedStem ?? '', sharedAssets.map((asset) => asset.alt));
+  const layout = tutorQuestionLayout(q?.prompt ?? '', partAssets.map((asset) => asset.alt));
   const f = value.feedback;
   const waiting = value.itemStatus === 'awaiting_answer';
   return <section className="panel stack" aria-label="Topic practice set">
@@ -21,12 +27,13 @@ export function TutorQuestionSetCard({value, busy, send}: {
       {value.message && <output>{value.message}</output>}
     </header>
     {value.status === 'active' && q && <>
-      <p><strong>{q.sourceLabel} · {q.label}</strong> · {q.marks} marks</p>
-      {q.sharedStem && <TutorMessageContent content={q.sharedStem} formatted={false} />}
-      <TutorMessageContent content={q.prompt} formatted={false} />
-      {q.assets?.map(asset => <figure key={asset.url} style={{margin: 0, maxWidth: 560}}>
-        <LearningImage src={asset.url} description={asset.alt} />
-      </figure>)}
+      <p><strong>{q.sourceLabel} · {formatTutorQuestionLabel(q.label)}</strong> · {q.marks} {q.marks === 1 ? 'mark' : 'marks'}</p>
+      <TutorQuestionContent content={shared.beforeVisuals} />
+      {sharedAssets.map((asset) => <LearningImage key={asset.url} src={asset.url} description={asset.alt} />)}
+      <TutorQuestionContent content={shared.afterVisuals} />
+      <TutorQuestionContent content={layout.beforeVisuals} />
+      {partAssets.map((asset) => <LearningImage key={asset.url} src={asset.url} description={asset.alt} />)}
+      <TutorQuestionContent content={layout.afterVisuals} />
       {value.answer !== null && <details><summary>Your saved response</summary><p style={{whiteSpace: 'pre-wrap'}}>{value.answer}</p></details>}
       {waiting && <form className="stack" onSubmit={async event => {
         event.preventDefault();

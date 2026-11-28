@@ -180,12 +180,13 @@ def _invoke(db,settings,principal,session,name,instructions,task,output_type,gen
 def _official_item(release,session,db):
     snap=release.snapshot;p=snap['part']
     return dict(releaseId=str(release.id),prompt=p['prompt'],sharedStem=snap['sharedStem'],marks=p['marks'],
-        label=f"{snap['number']}({p['label']})",sourceLabel=snap['paperTitle'],
+        label=papers.question_label(snap["number"], p["label"]),sourceLabel=snap['paperTitle'],
         topicRefs=p['topicRefs'],markingPoints=p['markingPoints'],scoringRules=p['scoringRules'],
         responseType=p['responseType'],alternatives=p.get('alternatives',[]),
         examinerAdvice=[p['examinerAdvice']] if p.get('examinerAdvice') else [],
         assets=[{'url':f'/api/v1/tutoring/sessions/{session.public_ref}/question-set/assets/{a}',
-            'alt':(db.get(DocumentAsset,uuid.UUID(a)).asset_metadata.get('altText') or 'Reviewed question visual')} for a in dict.fromkeys(snap['sharedVisuals']+p['visualAssetIds'])],
+            'alt':(db.get(DocumentAsset,uuid.UUID(a)).asset_metadata.get('altText') or 'Reviewed question visual'),
+            'placement':'shared' if a in snap['sharedVisuals'] else 'subpart'} for a in dict.fromkeys(snap['sharedVisuals']+p['visualAssetIds'])],
         answerAssets=[{'url':f"/api/v1/tutoring/sessions/{session.public_ref}/question-set/assets/{v['assetId']}",
             'alt':v['altText'],'origin':v['origin'],'caption':v.get('caption','')} for v in p.get('answerVisuals',[]) if v['status']=='approved'],
         suggestedAnswer='',answer=None,feedback=None,assisted=False,skipped=False)
