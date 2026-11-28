@@ -62,7 +62,8 @@ def _target(db,w,q,payload,base_scopes=None):
             raise DomainError('review_certificate_forbidden','Scoring certificates must come from server validation.',422)
         changed=[k for k in correction.fields if supplied[k]!=part.model_dump(mode='json').get(k)]
         scientific=set(changed)-{'assessmentReadinessReason','coverage','topicRefs','textbookEvidence','coverageReason'}
-        if scientific and part.status=='approved' and not payload.reopenApproved:
+        table_reopened = part.status == 'ai_approved' and 'contentTables' in scientific
+        if scientific and (part.status == 'approved' or table_reopened) and not payload.reopenApproved:
             raise DomainError('review_reopen_required','Explicitly reopen only the corrected approved subpart.',409)
         if set(changed)-{'assessmentReadinessReason'} and not correction.sourceFinding:
             raise DomainError('review_finding_required','Supply a source comparison for the changed subpart.',409)
@@ -107,7 +108,8 @@ def _target(db,w,q,payload,base_scopes=None):
             correction=selected.get(part.label)
             if not correction or not correction.sourceFinding:raise DomainError('review_finding_required','Every affected shared/visual scope needs a source comparison.',409)
             prior=next(p for p in before.parts if p.label==part.label)
-            if prior.status=='approved'and not payload.reopenApproved:raise DomainError('review_reopen_required','Explicitly reopen affected human-reviewed content.',409)
+            reopening_table = prior.status == 'ai_approved' and before.sharedTables != data.sharedTables
+            if (prior.status == 'approved' or reopening_table) and not payload.reopenApproved:raise DomainError('review_reopen_required','Explicitly reopen affected human-reviewed content.',409)
             part.status='unreviewed'
             if part.scoringRules.deterministic:
                 from .deterministic_validation import certificate
@@ -253,7 +255,7 @@ def _apply(db,principal,paper,key,request,*,commit=True):
         if issue['kind']=='extraction' and decision.disposition!='corrected_and_rechecked':
             raise DomainError('review_issue_not_corrected','Extraction omissions need an actual source correction, not a discrepancy override.',409)
         if decision.disposition=='corrected_and_rechecked':
-            relevant={'paper':{'prompt','paperSources','visualAssetIds','visualMetadata'},'scheme':{'markingPoints','alternatives','scoringRules','schemeSources','answerVisuals'},'report':{'examinerAdvice','reportSources'}}[issue['role']]
+            relevant={'paper':{'prompt','contentTables','paperSources','visualAssetIds','visualMetadata'},'scheme':{'markingPoints','alternatives','scoringRules','schemeSources','answerVisuals'},'report':{'examinerAdvice','reportSources'}}[issue['role']]
             actual=next((set(c['fields']) for c in changes if c['partLabel']==decision.partLabel),set())
             if not actual&relevant:raise DomainError('review_issue_not_corrected','Correct the content fields relevant to this source issue.',409)
         if decision.disposition=='corrected_and_rechecked' and (decision.partLabel not in changed or not next(c.sourceFinding for c in payload.corrections if c.partLabel==decision.partLabel)):

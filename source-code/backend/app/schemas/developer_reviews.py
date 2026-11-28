@@ -9,7 +9,7 @@ class Strict(BaseModel):
     model_config=ConfigDict(extra='forbid')
 
 class PartCorrection(Strict):
-    partLabel:str=Field(min_length=1,max_length=40)
+    partLabel:str=Field(max_length=40)
     expectedScopeHash:str=Field(pattern=r'^[a-f0-9]{64}$')
     fields:dict=Field(default_factory=dict,max_length=20)
     sourceFinding:PartAccuracy|None=None
@@ -46,13 +46,13 @@ class StageReview(Strict):
     reason:str=Field(min_length=10,max_length=2000)
     corrections:list[PartCorrection]=Field(min_length=1,max_length=100)
     questionFinding:AccuracyEstimate|None=None
-    sharedFields:dict=Field(default_factory=dict,max_length=4)
+    sharedFields:dict=Field(default_factory=dict,max_length=5)
     visualDecisions:list[VisualDecision]=Field(default_factory=list,max_length=100)
     issueDecisions:list[IssueDecision]=Field(default_factory=list,max_length=100)
     reopenApproved:bool=False
     @model_validator(mode='after')
     def distinct(self):
-        if set(self.sharedFields)-{'sharedStem','visualAssetIds','candidateVisualAssetIds','visualAltText'}:raise ValueError('Only explicit shared context/visual fields can be amended')
+        if set(self.sharedFields)-{'sharedStem','sharedTables','visualAssetIds','candidateVisualAssetIds','visualAltText'}:raise ValueError('Only explicit shared context/visual fields can be amended')
         if len({x.assetId for x in self.visualDecisions})!=len(self.visualDecisions):raise ValueError('Review each visual once')
         if len({x.partLabel for x in self.corrections})!=len(self.corrections):raise ValueError('Choose each subpart once')
         if {p.role for p in self.provenance}!={'paper','scheme','report'}:raise ValueError('Record paper/scheme/report provenance')

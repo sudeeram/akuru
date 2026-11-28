@@ -356,8 +356,13 @@ export type TutorQuestionSet = {
   requestedCount: number; availableCount: number; position: number; completedCount: number;
   topicTitles: string[]; processing: boolean; itemStatus: string; assisted: boolean; message: string;
   answer: string | null;
+  working?: { name: string } | null;
   question: { prompt: string; sharedStem?: string; marks: number; label: string; sourceLabel: string;
-    origin: string; assets?: {url: string; alt: string; placement?: 'shared' | 'subpart'}[];
+    origin: string;
+    responseType?: 'text' | 'drawing';
+    choices?: { value: string; label: string }[];
+    answerFormat?: { engine: string; fields: string[]; allowWorking: boolean } | null;
+    assets?: {url: string; alt: string; placement?: 'shared' | 'subpart'}[];
     answerAssets?: {url: string; alt: string; origin: string; caption: string}[];
     markingGuidance?: {code: string; text: string}[]; suggestedAnswer?: string;
     alternatives?: string[]; examinerAdvice?: string[] } | null;

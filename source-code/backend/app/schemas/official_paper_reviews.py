@@ -1,5 +1,5 @@
 """Admin-only, unpublished question-by-question review contracts."""
-from typing import Literal
+from typing import Annotated, Literal
 import uuid
 
 from pydantic import BaseModel, Field, model_validator
@@ -40,10 +40,47 @@ class ExtractionConfidence(BaseModel):
     reasons: list[str] = Field(default_factory=list, max_length=12)
 
 
+TableCell = Annotated[str, Field(max_length=500)]
+TableRow = Annotated[list[TableCell], Field(min_length=2, max_length=12)]
+
+
+class QuestionTableBounds(BaseModel):
+    x0: float = Field(ge=0, lt=1)
+    y0: float = Field(ge=0, lt=1)
+    x1: float = Field(gt=0, le=1)
+    y1: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.x0 >= self.x1 or self.y0 >= self.y1:
+            raise ValueError("Table bounds must have a positive area")
+        return self
+
+
+class QuestionTable(BaseModel):
+    """A rectangular source table anchored to the verbatim extraction."""
+    model_config = {"extra": "forbid"}
+    page: int = Field(gt=0)
+    bounds: QuestionTableBounds
+    sourceText: str = Field(min_length=1, max_length=12000)
+    headers: TableRow
+    rows: list[TableRow] = Field(min_length=1, max_length=40)
+    status: Literal["proposed", "approved"] = "proposed"
+
+    @model_validator(mode="after")
+    def rectangular(self):
+        if not any(cell.strip() for cell in self.headers) or any(len(row) != len(self.headers) for row in self.rows):
+            raise ValueError("Review a rectangular table with column headers")
+        if any("|" in cell for row in [self.headers, *self.rows] for cell in row):
+            raise ValueError("Use the source crop for tables containing pipe characters")
+        return self
+
+
 class ReviewPart(BaseModel):
     label: str = Field(default="", max_length=40)
     marks: int = Field(ge=0, le=200)
     prompt: str = Field(default="", max_length=12000)
+    contentTables: list[QuestionTable] = Field(default_factory=list, max_length=20, exclude_if=lambda tables: not tables)
     visualAssetIds: list[uuid.UUID] = Field(default_factory=list)
     answerVisuals: list[AnswerVisual] = Field(default_factory=list, max_length=30)
     answerVisualRequired: bool = False
@@ -68,6 +105,7 @@ class ReviewPart(BaseModel):
 class ReviewQuestionData(BaseModel):
     marks: int = Field(ge=0, le=200)
     sharedStem: str = Field(default="", max_length=12000)
+    sharedTables: list[QuestionTable] = Field(default_factory=list, max_length=20, exclude_if=lambda tables: not tables)
     prompt: str = Field(default="", max_length=30000)
     paperSources: list[ReviewEvidence] = Field(default_factory=list)
     visualAssetIds: list[uuid.UUID] = Field(default_factory=list)

@@ -2,7 +2,7 @@
 
 Standard: `akuru-igcse-pastpapers` 1.3.0
 
-Last updated: 2026-11-01
+Last updated: 2026-11-28
 
 Status: proposed logical requirements, not an executable JSON Schema or current API payload.
 
@@ -29,3 +29,7 @@ A future executable schema must validate these requirements and map them into AK
 Private rubric/report data must not be exposed through student question payloads during formal assessments. Existing enrolment, topic coverage and per-student access checks remain mandatory.
 
 The visual proposal is a logical extraction record, not permission to submit additional fields to existing APIs. Preserve any unsupported axis/table-completeness metadata in the batch validation report rather than silently dropping it or claiming that AKURU stores it as structured data. Private answer visuals and report examples must remain distinguishable from question illustrations throughout extraction, review and release.
+
+## Implemented extension for question tables
+
+The native draft bank accepts optional `sharedTables` on questions and `contentTables` on subparts. Each block has `page`, normalized `bounds` (x0, y0, x1, y1), `sourceText`, `headers`, `rows` and `status`. Columns are ordered and blank cells use empty strings. The exact source span orders blocks relative to the surrounding prose. Review data stores these optional blocks in the existing question JSON. The import always sets `proposed`; Admin confirms the source before release. A reviewed publication renders each table once and retains the cell values in the content sent to Tutor and assessment consumers.

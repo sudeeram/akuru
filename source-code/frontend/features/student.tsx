@@ -29,6 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { GuidedPractice } from './guided-practice';
+import { TutorQuestionContent } from './tutor-question-content';
 import {
   Dialog,
   DialogContent,
@@ -477,7 +478,7 @@ function IndependentPractice(p: FeatureProps & { assignedQuestionId?: string }) 
             <MetadataBadge>{q.marks} marks</MetadataBadge>
           </div>
           <h2>{q.title}</h2>
-          <p className="question-text">{q.prompt}</p>
+          <div className="question-text"><TutorQuestionContent content={q.prompt} /></div>
           {!!q.equations?.length && (
             <div
               className="equations"
@@ -826,7 +827,7 @@ export function Exams(p: FeatureProps) {
                 <h2>{q.title}</h2>
                 <MetadataBadge>{q.marks} marks</MetadataBadge>
               </div>
-              <p className="question-text">{q.prompt}</p>
+              <div className="question-text"><TutorQuestionContent content={q.prompt} /></div>
               {!!q.equations?.length && (
                 <div
                   className="equations"
@@ -1057,7 +1058,7 @@ export function Exams(p: FeatureProps) {
                 <h3>
                   {i + 1}. {q.title} ({q.marks} marks)
                 </h3>
-                <p>{q.prompt}</p>
+                <TutorQuestionContent content={q.prompt} />
                 {!!q.equations?.length && (
                   <div
                     className="equations"

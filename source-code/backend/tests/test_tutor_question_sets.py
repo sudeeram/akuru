@@ -274,3 +274,73 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
     assert client.post(route, headers=headers, json={
         'releaseId': str(uuid.uuid4()), 'requestKey': uuid.uuid4().hex,
     }).status_code == 409
+
+
+def test_guided_choice_fields_use_only_reviewed_options():
+    options = sets._choice_options("Which row is correct?\nRow | Food | Enzyme\nA | Starch | Amylase\nB | Fat | Iodine\nC | Sugar | Pepsin\nD | Protein | Lipase")
+    assert [option['value'] for option in options] == list('ABCD')
+    assert options[0]['label'] == ''
+    assert [choice['value'] for choice in sets._choice_options(
+        '| Row | Food |\n| A | Starch |\n| B | Fat |\n| C | Sugar |\n| D | Protein |')] == list('ABCD')
+    assert sets._choice_options('Compare A and B.') == []
+
+
+@pytest.mark.integration
+def test_guided_working_is_private_and_used_for_feedback(auth_client, monkeypatch):
+    import base64
+    from io import BytesIO
+
+    from PIL import Image
+    from app.models import TutorSession
+
+    headers = {}
+    client, db, _, _, ref, _ = begin(auth_client, monkeypatch, student_headers=headers)
+    session = db.scalar(select(TutorSession).where(TutorSession.public_ref == ref))
+    session.chat_scope = 'subject'
+    db.commit()
+    root = f'/api/v1/tutoring/sessions/{ref}/guided-practice'
+    release = db.scalar(select(TutorPaperRelease))
+    started = client.post(root, headers=headers, json={'releaseId': str(release.id), 'requestKey': uuid.uuid4().hex})
+    assert started.status_code == 201, started.text
+    path = root + '/' + started.json()['setRef']
+    data = BytesIO()
+    Image.new('RGB', (20, 30), 'white').save(data, format='PNG')
+    original = data.getvalue()
+    from app.main import app
+    from app.models import DocumentAsset
+    from app.storage.factory import get_storage
+    storage = app.dependency_overrides[get_storage]()
+    parts = release.snapshot['sharedVisuals'] + release.snapshot['part']['visualAssetIds']
+    for asset_id in parts:
+        asset = db.get(DocumentAsset, uuid.UUID(asset_id))
+        storage.put(asset.object_key, original, 'image/png')
+    payload = {'answer': '', 'requestKey': uuid.uuid4().hex, 'filename': 'my-working.png',
+               'contentType': 'image/png', 'fileBase64': base64.b64encode(original).decode()}
+    assert client.post(path + '/answer-with-working', json=payload).status_code == 403
+    rejected = client.post(path + '/answer-with-working', headers=headers, json={
+        **payload, 'requestKey': uuid.uuid4().hex, 'fileBase64': 'abcd',
+    })
+    assert rejected.status_code == 200 and rejected.json()['practiceSet']['answer'] is None
+    assert client.get(path + '/working').status_code == 404
+
+    calls = []
+    def invoke(db, settings, principal, request, operation, generator):
+        calls.append(request.prompt_name)
+        assert request.pages[0].image_data_url == 'data:image/png;base64,' + payload['fileBase64']
+        value = request.output_type(readable=True, correctPoints=['Shows working.'], mistakes=[],
+            omissions=[], improvedAnswer='Count the number of spots.',
+            explanation='Compare the number of spots shown.', uncertainty='')
+        return AIResult(value, 'fixture', 'fixture-vision', None, AIUsage(10, 20, 30), 1, 1)
+    monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
+    response = client.post(path + '/answer-with-working', headers=headers, json=payload)
+    assert response.status_code == 200, response.text
+    result = response.json()['practiceSet']
+    assert result['working'] == {'name': 'my-working.png'}, response.text
+    assert result['answer'] == '' and result['feedback']['score'] is None
+    assert result['feedback']['correctPoints'] == ['Shows working.']
+    assert calls == ['guided-working-feedback']
+    assert client.post(path + '/answer-with-working', headers=headers, json=payload).json() == response.json()
+    assert calls == ['guided-working-feedback']
+    download = client.get(path + '/working')
+    assert download.content == original and download.headers['cache-control'] == 'private, no-store'
+    assert client.get(root + '/wrong-set/working').status_code == 404

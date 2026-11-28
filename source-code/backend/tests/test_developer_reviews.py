@@ -272,3 +272,53 @@ def test_readiness_note_is_metadata_and_preserves_human_source_review(auth_clien
  assert saved['data']['parts'][0]['assessmentReadiness']==q['data']['parts'][0]['assessmentReadiness']
  assert saved['accuracyAnalysis']['reviewOrigins'][body['corrections'][0]['partLabel']]['kind']=='carried_forward'
  assert saved['accuracyAnalysis']['isCurrent']
+
+
+@pytest.mark.integration
+def test_backfill_table_can_be_prepared_and_applied_without_changing_rubric(auth_client, monkeypatch):
+    from app.models import OfficialPaperReviewQuestion
+
+    client, headers, db, root, question, body = package(auth_client, monkeypatch)
+    row = db.scalar(select(OfficialPaperReviewQuestion))
+    data = copy.deepcopy(row.review_data)
+    part = data['parts'][0]
+    source = 'Role\nSubstance\nExample\nWater\nDigests fat'
+    # Supply a shared-table source at the fixture level and refresh the baseline.
+    data['sharedStem'] = 'Complete the table.\n' + source
+    row.review_data = data
+    db.commit()
+    current = client.get(root).json()['questions'][0]
+    prior = question['accuracyAnalysis']
+    result = client.post(root + '/questions/1/analyses', headers=headers, json={
+        'expectedQuestionRevision': current['revision'], 'expectedAnalysisVersion': current['analysisVersion'],
+        'expectedContentHash': current['analysisContentHash'], 'stage': 'accuracy',
+        'methodVersion': prior['methodVersion'], 'provenance': prior['provenance'],
+        'question': prior['question'], 'parts': prior['parts'],
+    })
+    assert result.status_code == 201, result.text
+    current = client.get(root).json()['questions'][0]
+    item = client.get(root + '/review-package').json()['questions'][0]
+    body.update(expectedRevision=current['revision'], expectedContentHash=current['analysisContentHash'],
+                expectedAnalysisVersion=current['analysisVersion'], reopenApproved=True,
+                sharedFields={'sharedTables': [{
+                    'page': data['paperSources'][0]['page'],
+                    'bounds': dict(x0=.1, y0=.1, x1=.7, y1=.5), 'sourceText': source,
+                    'headers': ['Role', 'Substance'], 'rows': [['Example', 'Water'], ['Digests fat', '']],
+                    'status': 'approved',
+                }]})
+    body['corrections'][0].update(expectedScopeHash=item['scopes'][part['label']], fields={})
+    staged = client.post(root + '/change-sets', headers=headers, json=body)
+    assert staged.status_code == 201, staged.text
+    operation = staged.json()['id']
+    preview = client.get(root + f'/change-sets/{operation}/preview').json()
+    assert preview['sharedFields']['sharedTables'][0]['rows'][-1][-1] == ''
+    response = client.post(root + f'/change-sets/{operation}/apply', headers=headers, json={
+        'requestId': str(uuid.uuid4()), 'expectedPreviewHash': preview['previewHash'],
+        'evaluateApproval': False, 'releaseTutor': False,
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()['modelInvocations'] == 0
+    saved = client.get(root).json()['questions'][0]['data']
+    assert saved['sharedTables'] == body['sharedFields']['sharedTables']
+    assert saved['parts'][0]['markingPoints'] == current['data']['parts'][0]['markingPoints']
+    assert saved['parts'][0]['scoringRules']['version'] == current['data']['parts'][0]['scoringRules']['version']

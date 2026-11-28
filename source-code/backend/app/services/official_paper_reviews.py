@@ -366,8 +366,18 @@ def generate_review_candidates(db: Session, storage: ObjectStorage, principal: P
         assigned = set(data.get("visualAssetIds", [])) | {
             asset_id for part in data.get("parts", []) for asset_id in part.get("visualAssetIds", [])
         }
-        proposed = list(dict.fromkeys([*prior, *(asset_id for source in data.get("paperSources", [])
+        from .question_tables import matches_crop
+        tables = [*data.get("sharedTables", []),
+                  *(table for part in data.get("parts", []) for table in part.get("contentTables", []))]
+        options = list(dict.fromkeys([*prior, *(asset_id for source in data.get("paperSources", [])
             for asset_id in candidates_by_page.get(source["page"], []) if asset_id not in assigned)]))
+        if tables and options:
+            crops = {str(asset.id): asset for asset in db.scalars(select(DocumentAsset).where(
+                DocumentAsset.id.in_([uuid.UUID(value) for value in options])))}
+            options = [asset_id for asset_id in options if asset_id not in crops or not any(
+                matches_crop(table, crops[asset_id].page_number, crops[asset_id].asset_metadata.get("kind"),
+                             crops[asset_id].asset_metadata.get("normalizedBounds", {})) for table in tables)]
+        proposed = options
         if proposed == prior:
             continue
         data["candidateVisualAssetIds"] = proposed
@@ -515,7 +525,8 @@ def _auto_link_exact_paper_blocks(db: Session, workspace: OfficialPaperReviewWor
 
 def visual_requirement_issues(data, assets):
     """Shared source-reference checks for image queues and workflow summaries."""
-    issues = []
+    from .question_tables import review_issues
+    issues = review_issues(data)
     for part in data['parts']:
         visible = set(data.get('visualAssetIds', [])) | set(part.get('visualAssetIds', []))
         # Numerical precision instructions do not refer to a supplied visual.
@@ -524,6 +535,9 @@ def visual_requirement_issues(data, assets):
         visual_prompt = re.sub(r'\binclude\s+(?:a|an)\s+(?:[a-z-]+\s+){0,3}(?:diagram|figure)\s+in\s+your\s+answer\b', '', visual_prompt, flags=re.I)
         visual_prompt = re.sub(r'\bdraw\s+(?:a|an)\s+(?:(?:fully|labelled|labeled|genetic)\s+){0,3}diagram\b(?!\s+(?:shown|above|below|opposite)\b)', '', visual_prompt, flags=re.I)
         for keyword, kind in (('diagram', 'diagram'), ('figure', 'diagram'), ('graph', 'diagram'), ('chromatogram', 'diagram'), ('table', 'table')):
+            if kind == 'table' and any(table.get('status') == 'approved'
+                    for table in [*data.get('sharedTables', []), *part.get('contentTables', [])]):
+                continue
             if re.search(r'\b' + keyword + r's?\b', visual_prompt, re.I) and not any(
                     value in assets and assets[value].asset_metadata.get('kind') == kind
                     and assets[value].asset_metadata.get('reviewCrop') for value in visible):
@@ -533,8 +547,15 @@ def visual_requirement_issues(data, assets):
 
 def _validate_question(db: Session, workspace: OfficialPaperReviewWorkspace,
                        status: str, data: ReviewQuestionData, previous_data: dict | None = None, question_number: str | None = None, *, formative: bool = False):
+    from .question_tables import validate
+    approved_status = {"ready_for_approval", "approved", "ai_approved"}
     _validate_evidence(db, workspace.paper_version_id, data.paperSources, "paper")
+    validate(data.sharedStem, data.sharedTables, data.paperSources, require_approved=status in approved_status)
     for part in data.parts:
+        require_tables = part.status in approved_status
+        validate(part.prompt, part.contentTables, part.paperSources, require_approved=require_tables)
+        if require_tables:
+            validate(data.sharedStem, data.sharedTables, data.paperSources, require_approved=True)
         previous_part = next((item for item in (previous_data or {}).get("parts", []) if item.get("label") == part.label), {})
         validate_textbook_evidence(db, _paper(db, workspace.paper_document_id), part, previous_part.get("textbookEvidence", []))
         from app.services.answer_visuals import validate_visuals
@@ -770,6 +791,7 @@ def seed(db: Session, principal: Principal, paper_id: uuid.UUID,
     triage_rows = payload.coverageTriage.get("subparts", []) if payload.coverageTriage else []
     triage = {(r.get("component"), str(r.get("question")), r.get("subpart")): r for r in triage_rows}
     from app.services.official_review_confidence import estimate
+    from .question_tables import seed
     for q in questions:
         if q.get("studentPrompt") is not None or q.get("topicMappings"):
             raise DomainError("released_question_not_allowed", "Import only unreleased proposals.", 422)
@@ -808,6 +830,7 @@ def seed(db: Session, principal: Principal, paper_id: uuid.UUID,
             parts.append({
                 "label": part["label"], "marks": part["marks"],
                 "prompt": part.get("extractionCandidate", ""),
+                "contentTables": seed(part.get("contentTables", [])),
                 "paperSources": sources(part.get("sourcePages", q["source"]["questionPdfPages"]), workspace.paper_version_id) if rich_proposals else paper_sources,
                 "schemeSources": sources(part.get("schemePages", q["source"]["schemePdfPages"]), workspace.scheme_version_id) if rich_proposals else scheme_sources,
                 "reportSources": sources(q["source"].get("reportHeadingCandidatePdfPages", []), workspace.report_version_id) if rich_proposals else [],
@@ -826,6 +849,7 @@ def seed(db: Session, principal: Principal, paper_id: uuid.UUID,
             question_confidence["reasons"].append("At least one subpart has a lower extraction-confidence estimate.")
         data = ReviewQuestionData(
             marks=q["marks"], sharedStem=q.get("sharedStemExtractionCandidate", ""),
+            sharedTables=seed(q.get("sharedTables", [])),
             prompt=q.get("rawQuestionExtraction", ""), paperSources=paper_sources,
             parts=parts, extractionConfidence=question_confidence,
         )
@@ -870,19 +894,23 @@ def prepare_official_drafts(db: Session, principal: Principal, paper_id: uuid.UU
         if any(not (part.assessmentReadiness == "automatic" or (part.assessmentReadiness == "manual_only" and part.responseType == "drawing")) for part in data.parts):
             raise DomainError("assessment_rules_not_ready", f"Question {row.number}: content is approved, but every subpart needs an automatic or manual marking decision before preparing an assessment release.", 409)
         from .review_assessment_items import items
+        from .question_tables import public_visuals, render
         for item_number,parent_number,data in items(row.number,data):
+            tables = [*data.sharedTables, *(table for part in data.parts for table in part.contentTables)]
+            prompt = render(data.prompt, tables, require_match=bool(tables) and parent_number is None)
+            shared_stem = render(data.sharedStem, data.sharedTables)
             locations = _exact_locations(db, [*data.paperSources,
                 *(source for part in data.parts for source in part.paperSources)])
             scheme_locations = _exact_locations(db, [source for part in data.parts for source in part.schemeSources])
             if not locations or not scheme_locations:
                 raise DomainError("exact_block_required", "Every approved question needs exact paper and scheme blocks.", 409)
-            assets = list(dict.fromkeys([*data.visualAssetIds,
-                *(asset_id for part in data.parts for asset_id in part.visualAssetIds)]))
+            shared = public_visuals(db, data.visualAssetIds, data.sharedTables)
+            per_part = {part.label: public_visuals(db, part.visualAssetIds, part.contentTables) for part in data.parts}
+            assets = list(dict.fromkeys([*shared, *(asset_id for ids in per_part.values() for asset_id in ids)]))
             paper_questions.append(OfficialQuestionReview(
-                number=item_number, parentNumber=parent_number, prompt=data.prompt, sharedStem=data.sharedStem,
+                number=item_number, parentNumber=parent_number, prompt=prompt, sharedStem=shared_stem,
                 marks=data.marks, assetIds=assets,
-                visualPlacements={"shared": data.visualAssetIds, **{
-                    part.label: part.visualAssetIds for part in data.parts if part.visualAssetIds}},
+                visualPlacements={"shared": shared, **{label: ids for label, ids in per_part.items() if ids}},
                 sourceLocations=locations,
             ))
             compiled_points, rules = marking_rules.compile_review(data)

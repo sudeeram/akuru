@@ -159,7 +159,16 @@ export type AnswerVisual = {
   altText: string;
   status: 'proposed' | 'approved' | 'rejected';
 };
+export type QuestionTable = {
+  page: number;
+  bounds: { x0: number; y0: number; x1: number; y1: number };
+  sourceText: string;
+  headers: string[];
+  rows: string[][];
+  status: 'proposed' | 'approved';
+};
 export type ReviewPart = {
+  contentTables?: QuestionTable[];
   extractionConfidence?: ExtractionConfidence | null;
   answerVisuals?: AnswerVisual[];
   answerVisualRequired?: boolean;
@@ -194,6 +203,7 @@ export type ReviewQuestionData = {
   extractionConfidence?: ExtractionConfidence | null;
   marks: number;
   sharedStem: string;
+  sharedTables?: QuestionTable[];
   prompt: string;
   paperSources: ReviewEvidence[];
   visualAssetIds: string[];

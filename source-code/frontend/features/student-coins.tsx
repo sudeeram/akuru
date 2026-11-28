@@ -102,11 +102,11 @@ export function StudentCoinIndicator({ wallet, updatedAt }: { wallet: Wallet; up
   );
 }
 
-function formatCoinCost(value: string | null) {
+function formatCoinCost(value: string | null, scale = 1) {
   if (value === null) return 'No priced usage';
   return new Intl.NumberFormat('en-US', {
     style: 'currency', currency: 'USD', maximumFractionDigits: 4,
-  }).format(Number(value));
+  }).format(Number(value) * scale);
 }
 
 export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalogue }: {
@@ -436,18 +436,18 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
           <p>The overall average is weighted by the coins charged for usage with a recorded cost.</p>
           <div className="admin-table-wrap">
             <table className="admin-table">
-              <caption>Estimated API cost per 100 AI Coins</caption>
-              <thead><tr><th scope="col">Student</th><th scope="col">Coins with a cost estimate</th><th scope="col">USD per 100 coins</th></tr></thead>
+              <caption>Estimated API cost per 10,000 AI Coins</caption>
+              <thead><tr><th scope="col">Student</th><th scope="col">Coins with a cost estimate</th><th scope="col">USD per 10,000 coins</th></tr></thead>
               <tbody>
                 <tr>
                   <th scope="row">All students</th>
                   <td>{costs.data.attributedCoins.toLocaleString()}</td>
-                  <td>{formatCoinCost(costs.data.usdPer100Coins)}</td>
+                  <td>{formatCoinCost(costs.data.usdPer100Coins, 100)}</td>
                 </tr>
                 {(costs.data.perStudent ?? []).map((student) => <tr key={student.studentRef}>
                   <th scope="row">{student.name}</th>
                   <td>{student.attributedCoins.toLocaleString()}</td>
-                  <td>{formatCoinCost(student.usdPer100Coins)}</td>
+                  <td>{formatCoinCost(student.usdPer100Coins, 100)}</td>
                 </tr>)}
               </tbody>
             </table>

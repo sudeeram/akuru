@@ -97,8 +97,9 @@ def transcript_purge_preview(principal: Annotated[Principal, Depends(require_rol
 
 
 @router.post("/admin/transcripts/purge", response_model=PurgeResultResponse)
-def transcript_purge(payload: PurgeRequest, principal: Annotated[Principal, Depends(require_csrf_roles("admin"))], db: Annotated[Session, Depends(get_db)]):
-    return tutor_history.purge(db, principal, payload.olderThanDays, payload.reason)
+def transcript_purge(payload: PurgeRequest, principal: Annotated[Principal, Depends(require_csrf_roles("admin"))],
+    db: Annotated[Session, Depends(get_db)], storage: Annotated[ObjectStorage, Depends(get_storage)]):
+    return tutor_history.purge(db, principal, payload.olderThanDays, payload.reason, storage=storage)
 
 
 @router.get("/quota", response_model=StudentQuotaResponse)
@@ -221,8 +222,9 @@ def agent_turn(
     session_ref: str, payload: TutorAgentTurnRequest,
     principal: Annotated[Principal, Depends(require_csrf_roles("student"))],
     db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[ObjectStorage, Depends(get_storage)],
 ):
-    return tutor_agent.complete_turn(db, settings, principal, session_ref, payload)
+    return tutor_agent.complete_turn(db, settings, principal, session_ref, payload, storage=storage)
 
 
 @router.get("/sessions/{session_ref}/media/{media_id}")
@@ -483,7 +485,7 @@ def approved_chat_visual(session_ref: str, asset_id: uuid.UUID,
 from app.schemas.tutor_question_sets import TutorQuestionSetState
 
 
-from app.schemas.tutor_question_sets import GuidedPracticeCatalogItem, GuidedPracticeStart
+from app.schemas.tutor_question_sets import GuidedPracticeCatalogItem, GuidedPracticeStart, GuidedWorkingSubmission
 
 
 @router.get('/guided-practice/catalog', response_model=list[GuidedPracticeCatalogItem])
@@ -500,6 +502,31 @@ def guided_practice_start(session_ref: str, payload: GuidedPracticeStart,
     db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)]):
     from app.services import guided_practice
     return guided_practice.start(db, settings, principal, session_ref, payload)
+
+
+@router.post('/sessions/{session_ref}/guided-practice/{set_ref}/answer-with-working',
+             response_model=TutorAgentTurnResponse)
+def guided_answer_with_working(session_ref: str, set_ref: str, payload: GuidedWorkingSubmission,
+    principal: Annotated[Principal, Depends(require_csrf_roles('student'))],
+    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[ObjectStorage, Depends(get_storage)]):
+    turn = TutorAgentTurnRequest(message=f'My answer: {payload.answer.strip()}', requestKey=payload.requestKey,
+                                 guidedSetRef=set_ref, teachingMode='guided_practice')
+    return tutor_agent.complete_turn(db, settings, principal, session_ref, turn, working=payload, storage=storage)
+
+
+@router.get('/sessions/{session_ref}/guided-practice/{set_ref}/working')
+def guided_working_download(session_ref: str, set_ref: str,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[ObjectStorage, Depends(get_storage)]):
+    from urllib.parse import quote
+    from app.services import guided_working
+    file, name = guided_working.download(db, storage, principal, session_ref, set_ref)
+    return Response(content=file.content, media_type=file.content_type, headers={
+        'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': "attachment; filename*=UTF-8''" + quote(name, safe=''),
+    })
 
 
 @router.get('/sessions/{session_ref}/question-set', response_model=TutorQuestionSetState | None)

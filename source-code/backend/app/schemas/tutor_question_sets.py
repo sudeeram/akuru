@@ -61,6 +61,7 @@ class TutorQuestionSetState(BaseModel):
     question: dict | None = None
     feedback: dict | None = None
     answer: str | None = None
+    working: dict | None = None
     itemStatus: str
     assisted: bool
     processing: bool = False
@@ -85,3 +86,22 @@ class GuidedPracticeCatalogItem(BaseModel):
     questionLabel: str
     marks: int
     topicRefs: list[str]
+
+
+class GuidedWorkingSubmission(BaseModel):
+    requestKey: str = Field(min_length=8, max_length=100)
+    answer: str = Field(default='', max_length=7500)
+    filename: str = Field(min_length=1, max_length=255)
+    contentType: Literal['image/png', 'image/jpeg', 'application/pdf']
+    fileBase64: str = Field(min_length=4, max_length=6_990_508)
+
+
+class GuidedVisualFeedback(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    readable: bool
+    correctPoints: list[str] = Field(max_length=12)
+    mistakes: list[str] = Field(max_length=12)
+    omissions: list[str] = Field(max_length=12)
+    improvedAnswer: str = Field(min_length=1, max_length=5000)
+    explanation: str = Field(min_length=1, max_length=4000)
+    uncertainty: str = Field(max_length=1500)

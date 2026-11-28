@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
   addTutorAgentTurn, getGuidedQuestions, getTutorQuestionSet, getTutorSessionOptions,
-  getTutorSessions, startGuidedQuestion, startTutorSession, type GuidedQuestion,
+  getTutorSessions, startGuidedQuestion, startTutorSession, submitGuidedWorking, type GuidedQuestion,
 } from '@/api/tutoring/tutor.api';
 import type { TutorQuestionSet, TutorSession, TutorSessionOptions } from '@/api/tutoring/tutor.types';
 import { Button } from '@/components/ui/button';
@@ -141,12 +141,17 @@ export function GuidedPractice() {
     });
   }
 
-  function send(text: string) {
+  function send(text: string, file?: File) {
     return run(async () => {
       if (!session || !value) return;
-      const response = await addTutorAgentTurn(session.sessionRef, text, 'guided_practice', crypto.randomUUID(), value.setRef);
+      const response = file
+        ? await submitGuidedWorking(session.sessionRef, value.setRef, text.replace(/^My answer:\s*/i, ''), file)
+        : await addTutorAgentTurn(session.sessionRef, text, 'guided_practice', crypto.randomUUID(), value.setRef);
       if (response.practiceSet) setValue(response.practiceSet);
       setGuidance(response.content);
+      if (text.startsWith('My answer:') && response.practiceSet?.answer == null) {
+        throw new Error(response.content || 'Your answer could not be saved. Try again.');
+      }
       if (response.practiceSet?.status === 'completed' && text === 'Next question' && queue[position + 1]) {
         const next = await startGuidedQuestion(session.sessionRef, queue[position + 1].releaseId, crypto.randomUUID());
         setPosition(position + 1);
@@ -191,7 +196,9 @@ export function GuidedPractice() {
       {queue.length > 0 && <output>Question {position + 1} of {queue.length} selected items</output>}
       {guidance && <section className="panel" aria-live="polite"><TutorMessageContent content={guidance} /></section>}
       <TutorQuestionSetCard key={value.setRef} value={value} busy={busy} send={send}
-        nextLabel={queue[position + 1] ? 'Next question' : 'Finish practice'} />
+        nextLabel={queue[position + 1] ? 'Next question' : 'Finish practice'}
+        allowWorkingUpload
+        workingUrl={session && `/api/v1/tutoring/sessions/${session.sessionRef}/guided-practice/${value.setRef}/working`} />
     </>}
 
     {!active && <section className="panel stack" aria-label="Released practice questions">

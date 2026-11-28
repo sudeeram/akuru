@@ -2,9 +2,9 @@
 
 Profile ID: `pearson-edexcel-igcse`
 
-Profile version: `1.1.0`
+Profile version: `1.2.0`
 
-Last updated: 2026-11-01
+Last updated: 2026-11-28
 
 Initially verified against June 2025 International GCSE Chemistry 1C pages used in the reference examples. Detect the profile from document identity and actual page geometry; do not assume that every Pearson paper or year has the same layout.
 
@@ -38,3 +38,7 @@ Record profile/version, detected region, confidence and any override. Preserve t
 
 - 2026-10-21 — 1.0.0: initial June 2025 Chemistry profile.
 - 2026-10-31 — 1.1.0: full-page graph-boundary verification, mixed-content handling and source-symbol/intentional-blank checks. Coordinate bounds remain document-specific, not universal page templates.
+
+## Structured table proposals
+
+Use detected grid and cell geometry. Compare the native lines inside the bounds with the extracted cells before proposing a structured block. Record the physical PDF page and normalized rectangle. Preserve headings, units, row order, blank answer cells, and superscripts or subscripts supported by font evidence. Keep the table-introduction sentence, captions outside the bounds, and subsequent instructions as prose. Rectangular tables with a unique text anchor qualify for automatic proposals. Use the reviewed crop workflow when layout is ambiguous, cells are merged or image-based, or the text and geometry disagree.

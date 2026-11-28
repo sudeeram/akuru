@@ -1,8 +1,8 @@
 # Question-paper analysis
 
-Standard: `akuru-igcse-pastpapers` 1.3.0
+Standard: `akuru-igcse-pastpapers` 1.7.0
 
-Last updated: 2026-11-04
+Last updated: 2026-11-28
 
 ## Identity and evidence
 
@@ -70,3 +70,7 @@ Include the printed names beneath separate structures (for example, diamond and 
 A line beginning with dotted blanks may still contain essential text, such as the word after the blank or the remainder of a sentence. Exclude only complete answer-space lines; preserve meaningful words after leading dots. Compare the number and order of gaps against the answer list.
 
 When several labelled drawings form one comparison diagram (for example, five blood components), individual vector clusters are not necessarily independent figures. Compare every proposed crop with the full page and preserve all components/labels needed to answer the relevant part. Replace clipped fragments with a complete source crop; do not add answer identities to the accessible description.
+
+## Structured question tables
+
+During initial extraction, preserve each table separately from question prose and keep its exact source transcription. In Step 1, confirm whether it belongs to the shared stem or a single subpart, and compare all cells before confirming the proposal. Edit cells in the question table panel and retain the exact wording anchor. Step 2 handles any required crop fallback. Step 3 verifies the approved table in context, including intentional blanks and question instructions. Keep official choices in display order and correctness in the marking scheme.

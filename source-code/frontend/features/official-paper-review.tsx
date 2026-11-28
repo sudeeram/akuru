@@ -1,4 +1,5 @@
 'use client';
+import { QuestionTableReview } from './question-table-review';
 import { DeveloperReviewTools } from './developer-review-tools';
 import { DeterministicValidation } from './deterministic-validation';
 import { Toaster, toast } from '@/components/ui/toast';
@@ -1553,6 +1554,8 @@ export function OfficialPaperReview({
                         }
                       />
                     </label>
+                    <QuestionTableReview tables={data.sharedTables}
+                      onChange={sharedTables => setData({ ...data, sharedTables })} />
                     <label>
                       Full reviewed question prompt{' '}
                       <Textarea
@@ -1703,6 +1706,8 @@ export function OfficialPaperReview({
                             }
                           />
                         </label>
+                        <QuestionTableReview tables={part.contentTables}
+                          onChange={contentTables => updatePart({ ...part, contentTables })} />
                         <fieldset className="panel stack">
                           <legend>Model-answer diagrams (private)</legend>
                           <p>

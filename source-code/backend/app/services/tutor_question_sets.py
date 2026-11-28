@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.ai.base import AIRequest
+from app.services.deterministic_scoring import answer_format
 from app.errors import DomainError
 from app.models import (DocumentAsset, Document, DocumentBlock, RetrievalChunk, TutorQuestionSet, TutorPaperRelease,
     TutorPaperChatRequest, TextbookTopic, TutorSession)
@@ -132,6 +133,19 @@ def _check(db, settings, principal, session, row):
     return releases
 
 
+def _choice_options(prompt):
+    # Reviewed options are public question content. Never derive them from the rubric.
+    rows = []
+    for line in prompt.splitlines():
+        table = bool(re.match(r'^\s*\|?\s*[A-D]\s*\|', line))
+        option = re.match(r'^\s*(?:\|\s*)?([A-D])(?:\s*\|\s*|[.)]\s+|[ \t]+)(.+)$', line)
+        if option:
+            rows.append((option[1], '' if table else option[2].strip()))
+    if [label for label, _ in rows] != ['A', 'B', 'C', 'D']:
+        return []
+    return [{'value': label, 'label': text.strip()} for label, text in rows]
+
+
 def _state(row):
     items=row.items; item=items[row.position] if row.position<len(items) else None
     visible=bool(item and (item.get('answer') is not None or item.get('revealed') or item.get('skipped')))
@@ -139,6 +153,11 @@ def _state(row):
     if item:
         safe={k:item[k] for k in ['prompt','sharedStem','marks','label','sourceLabel','assets'] if k in item}
         safe['origin']='AKURU-generated exam-style question' if row.source_kind=='generated' else 'Original past-paper question'
+        if row.provenance.get('guidedPractice'):
+            safe['responseType'] = item.get('responseType', 'text')
+            if safe['responseType'] != 'drawing':
+                safe['answerFormat'] = answer_format(item)
+                safe['choices'] = _choice_options(item.get('prompt', ''))
         if visible:
             safe['markingGuidance']=item.get('markingPoints',[])
             safe['suggestedAnswer']=item.get('suggestedAnswer','')
@@ -151,6 +170,7 @@ def _state(row):
         requestedCount=row.requested_count,availableCount=len(items),position=row.position+1,
         completedCount=completed,topicTitles=row.provenance['topicTitles'],question=safe,
         feedback=item.get('feedback') if item else None,answer=item.get('answer') if item else None,
+        working={'name': item['working']['name']} if item and item.get('working') else None,
         assisted=bool(item and item.get('assisted')),processing=bool(row.processing_key),
         guidedPractice=bool(row.provenance.get('guidedPractice')),
         itemStatus='feedback' if item and item.get('feedback') else 'revealed' if item and item.get('revealed') else
@@ -170,11 +190,11 @@ def current(db,settings,principal,session):
     return _state(row)
 
 
-def _invoke(db,settings,principal,session,name,instructions,task,output_type,generator):
+def _invoke(db,settings,principal,session,name,instructions,task,output_type,generator,*,pages=()):
     from app.services import tutor_agent
     result=tutor_agent._invoke(db,settings,principal,AIRequest(purpose='tutoring',prompt_name=name,
         prompt_version='1.0.0',instructions=instructions,task=json.dumps(task,ensure_ascii=False),
-        output_type=output_type,metadata={'session_ref':session.public_ref}),uuid.uuid4(),generator)
+        output_type=output_type,pages=pages,metadata={'session_ref':session.public_ref}),uuid.uuid4(),generator)
     return result
 
 
@@ -345,7 +365,7 @@ def _description(state):
     return '\n\n'.join(section for section in sections if section)
 
 
-def handle(db,settings,principal,session,payload,generator=None):
+def handle(db,settings,principal,session,payload,generator=None,*,working=None,storage=None):
     """Route structured sets before the legacy single-item adapter/text retrieval."""
     from app.repositories import tutor_agent as repository
     from app.schemas.tutor_agent import TutorAgentTurnResponse,TutorToolResult
@@ -465,10 +485,24 @@ def handle(db,settings,principal,session,payload,generator=None):
                 if action=='answer':
                     if item.get('answer') is not None:raise DomainError('practice_answer_locked','Your answer is already saved. Choose Retry feedback.',409)
                     item['answer']=re.sub(r'^(my answer|answer):\s*','',text,flags=re.I).strip()
-                    if not item['answer']:raise DomainError('practice_answer_empty','Type an answer before submitting.',422)
+                    if working:
+                        from app.services import guided_working
+                        item['working'] = guided_working.store(db, storage, settings, principal, row, working)
+                    elif not item['answer']:
+                        raise DomainError('practice_answer_empty','Type an answer or attach working before submitting.',422)
                 if item.get('answer') is None:raise DomainError('practice_answer_missing','Submit an answer first.',409)
-                row.items=items;flag_modified(row,'items');db.commit()  # Preserve response even if inference fails.
-                item['feedback']=_feedback(db,settings,principal,session,row,item,generator)
+                row.items=items;flag_modified(row,'items')
+                try:
+                    db.commit()  # Preserve response even if inference fails.
+                except Exception:
+                    if working and item.get('working'):
+                        storage.delete(item['working']['key'])
+                    raise
+                if item.get('working'):
+                    from app.services import guided_working
+                    item['feedback'] = guided_working.feedback(db, storage, settings, principal, session, item, generator)
+                else:
+                    item['feedback']=_feedback(db,settings,principal,session,row,item,generator)
             row.items=items;flag_modified(row,'items')
         if row.status=='active' and not row.items[row.position].get('prompt'):
             if row.source_kind!='generated':raise DomainError('practice_set_invalid','The selected question is unavailable.',409)
@@ -509,7 +543,8 @@ def handle(db,settings,principal,session,payload,generator=None):
         teachingMode=payload.teachingMode,practiceSet=state,followUpChoices=choices,
         toolResults=[TutorToolResult(name='past_paper_practice',status='unavailable' if error else 'ready',summary='Formative topic practice')],
         provider='akuru',model=VERSION,promptName=VERSION,promptVersion='1.0.0').model_dump(mode='json')
-    turn=repository.save_exchange(db,session,text,payload.requestKey,stored,[],operation,'akuru',VERSION,VERSION,'1.0.0')
+    transcript_text = (text + ' [Working attached]' if state and state.working and action == 'answer' else text)
+    turn=repository.save_exchange(db,session,transcript_text,payload.requestKey,stored,[],operation,'akuru',VERSION,VERSION,'1.0.0')
     db.get(TutorPaperChatRequest,(session.id,payload.requestKey)).completed=True
     if row:row.processing_key=None;row.processing_at=None
     db.commit()

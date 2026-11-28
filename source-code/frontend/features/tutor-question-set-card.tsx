@@ -1,16 +1,21 @@
 'use client';
 import { formatTutorQuestionLabel, tutorQuestionLayout } from '@/lib/tutor-question-format';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { TutorQuestionSet } from '@/api/tutoring/tutor.types';
 import { Button } from '@/components/ui/button';
 import { LearningImage } from './learning-media';
 import { TutorQuestionContent } from './tutor-question-content';
 import { TutorMessageContent } from './tutor-chat-elements';
+import { DeterministicAnswerInput } from './deterministic-answer-input';
 
-export function TutorQuestionSetCard({value, busy, send, nextLabel}: {
-  value: TutorQuestionSet; busy: boolean; send: (text: string) => Promise<boolean | void>; nextLabel?: string;
+export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorkingUpload, workingUrl}: {
+  value: TutorQuestionSet; busy: boolean; send: (text: string, file?: File) => Promise<boolean | void>; nextLabel?: string;
+  allowWorkingUpload?: boolean; workingUrl?: string;
 }) {
   const [draft, setDraft] = useState('');
+  const [working, setWorking] = useState<File>();
+  const [workingError, setWorkingError] = useState('');
+  const workingInput = useRef<HTMLInputElement>(null);
   const q = value.question;
   const sharedAssets = q?.assets?.filter((asset) => asset.placement === 'shared') ?? [];
   const partAssets = q?.assets?.filter((asset) => asset.placement !== 'shared') ?? [];
@@ -34,15 +39,60 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel}: {
       <TutorQuestionContent content={layout.beforeVisuals} />
       {partAssets.map((asset) => <LearningImage key={asset.url} src={asset.url} description={asset.alt} />)}
       <TutorQuestionContent content={layout.afterVisuals} />
-      {value.answer !== null && <details><summary>Your saved response</summary><p style={{whiteSpace: 'pre-wrap'}}>{value.answer}</p></details>}
+      {value.working && <p>Submitted working{' '}
+        {workingUrl ? <a href={workingUrl}>{value.working.name}</a> : value.working.name}
+      </p>}
+      {value.answer && <details><summary>Your saved response</summary><p style={{whiteSpace: 'pre-wrap'}}>{value.answer}</p></details>}
       {waiting && <form className="stack" onSubmit={async event => {
         event.preventDefault();
-        if (draft.trim() && !busy && await send(`My answer: ${draft.trim()}`) !== false) setDraft('');
+        if ((draft.trim() || working) && !busy && !workingError &&
+            await send(`My answer: ${draft.trim()}`, working) !== false) {
+          setDraft('');
+          setWorking(undefined);
+        }
       }}>
-        <label htmlFor="practice-set-answer">Your answer</label>
-        <textarea id="practice-set-answer" rows={4} maxLength={7500} value={draft} disabled={busy || value.processing}
-          onChange={event => setDraft(event.target.value)} />
-        <Button type="submit" disabled={busy || value.processing || !draft.trim()}>Submit for feedback</Button>
+        {q.choices?.length ? <fieldset className="stack" disabled={busy || value.processing}>
+          <legend>Your answer</legend>
+          {q.choices.map(choice => <label key={choice.value} className="row">
+            <input type="radio" name="practice-set-choice" value={choice.value}
+              checked={draft === choice.value} onChange={() => setDraft(choice.value)} />
+            <span>{choice.label ? `${choice.value}. ${choice.label}` : `Option ${choice.value}`}</span>
+          </label>)}
+        </fieldset> : q.answerFormat ? <DeterministicAnswerInput format={q.answerFormat} value={draft}
+          onChange={setDraft} disabled={busy || value.processing} /> : <>
+          <label htmlFor="practice-set-answer">{q.responseType === 'drawing' ? 'Notes about your drawing (optional)' : 'Your answer'}</label>
+          <textarea id="practice-set-answer" rows={4} maxLength={7500} value={draft} disabled={busy || value.processing}
+            onChange={event => setDraft(event.target.value)} />
+        </>}
+        {allowWorkingUpload && <div className="stack">
+          <label htmlFor="guided-practice-working">{q.responseType === 'drawing' ? 'Upload your drawing' : 'Attach handwritten working or a drawing'}</label>
+          <input ref={workingInput} id="guided-practice-working" type="file" accept=".png,.jpg,.jpeg,.pdf"
+            aria-describedby="guided-practice-working-help"
+            disabled={busy || value.processing} onChange={event => {
+              const file = event.target.files?.[0];
+              setWorking(undefined);
+              setWorkingError('');
+              if (!file) return;
+              if (!['image/png', 'image/jpeg', 'application/pdf'].includes(file.type)) {
+                setWorkingError('Choose a PNG, JPEG or PDF file.');
+              } else if (file.size > 5 * 1024 * 1024) {
+                setWorkingError('Choose a file of 5 MB or less.');
+              } else {
+                setWorking(file);
+                return;
+              }
+              event.target.value = '';
+            }} />
+          <small id="guided-practice-working-help">One PNG, JPEG or PDF up to 5 MB. PDFs can contain up to three pages. AKURU uses the attachment to give feedback when you submit.</small>
+          {(working || workingError) && <Button type="button" variant="outline" disabled={busy} onClick={() => {
+            if (workingInput.current) workingInput.current.value = '';
+            setWorking(undefined);
+            setWorkingError('');
+          }}>Remove attachment</Button>}
+          {workingError && <p className="error" role="alert">{workingError}</p>}
+        </div>}
+        <Button type="submit" disabled={busy || value.processing || !!workingError ||
+          (allowWorkingUpload && q.responseType === 'drawing' ? !working : !draft.trim() && !working)}>Submit for feedback</Button>
       </form>}
       {f && <div className="stack" aria-live="polite">
         <h4>{f.score === null ? 'Guidance without a score' : `Indicative AI score: ${f.score}/${f.maximum}`}</h4>

@@ -8,13 +8,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pymupdf
 
-VERSION = 'pearson-native-layout-v1.3'
+VERSION = 'pearson-native-layout-v1.4'
 TOTAL = re.compile(r'Total for Question\s*(\d+)\s*=\s*(\d+)\s*marks', re.I)
 LABEL = re.compile(r'^\(([a-z]+)\)\s*(?:\(([ivx]+)\))?\s*', re.I)
 FURNITURE = re.compile(r'DO\s+NOT\s+WRITE|Turn over|^\*?P\d{5,}[A-Z]?\d*\*?$|Total for (?:Question|paper)|^Answer ALL questions|^Some questions must|^answer, put a line|^and then mark|^BLANK PAGE', re.I)
@@ -136,6 +136,69 @@ def line_records(pdf):
 
 def clean_text(records):
     return '\n'.join(r['text'] for r in records if not (r['x']>400 and re.fullmatch(r'\(\d+\)',r['text'])))
+
+
+def question_page_tables(pdf, records):
+    """Propose only rectangular tables whose native lines cover the same cells."""
+    records_by_page = defaultdict(list)
+    for row in records:
+        records_by_page[row['page']].append(row)
+    proposals = defaultdict(list)
+    for number, page in enumerate(pdf, 1):
+        if not records_by_page[number]:
+            continue
+        image_boxes = [pymupdf.Rect(image['bbox']) for image in page.get_image_info()]
+        for table in page.find_tables().tables:
+            box = pymupdf.Rect(table.bbox)
+            if not page.rect.contains(box) or not box.get_area():
+                continue
+            bounds = dict(zip(('x0', 'y0', 'x1', 'y1'),
+                [box.x0/page.rect.width, box.y0/page.rect.height,
+                 box.x1/page.rect.width, box.y1/page.rect.height]))
+            lines = [line for line in records_by_page[number]
+                     if (rect := pymupdf.Rect(line['box'])).get_area()
+                     and (rect & box).get_area() >= rect.get_area() * .8]
+            if not lines:
+                continue
+            source_text = clean_text(lines).strip()
+            cells = [[restore_native_notation(page, cell or '').strip() for cell in row]
+                     for row in table.extract()]
+            tokens = lambda text: Counter(re.findall(r'\S+', text))
+            rectangular = (2 <= table.row_count <= 41 and 2 <= table.col_count <= 12
+                and len(cells) == table.row_count and all(len(row) == table.col_count for row in cells)
+                and all(cell is not None for row in table.rows for cell in row.cells)
+                and not any((box & image).get_area() > 0 for image in image_boxes)
+                and any(cells[0]) and all(len(cell) <= 500 and '|' not in cell for row in cells for cell in row))
+            block = None
+            if rectangular and source_text and tokens(source_text) == tokens(' '.join(cell for row in cells for cell in row)):
+                block = dict(page=number, bounds=bounds, sourceText=source_text,
+                             headers=cells[0], rows=cells[1:], status='proposed')
+            proposals[number].append((lines, block))
+    return proposals
+
+
+def attach_question_tables(region, stem, parts, proposals, issues):
+    raw = clean_text(region)
+    shared = []
+    for page in sorted({row['page'] for row in region}):
+        for lines, table in proposals.get(page, []):
+            anchor = clean_text(lines).strip()
+            first = lines[0]
+            if not any(row['page'] == page and row.get('box') == first['box'] for row in region):
+                continue
+            if not table or not anchor or raw.count(anchor) != 1:
+                issues.append(f'PDF page {page}: table needs visual review; duplicated or complex native layout.')
+                continue
+            if stem.count(anchor) == 1:
+                shared.append(table)
+                continue
+            owners = [part for part in parts if page in part['sourcePages']
+                      and part['extractionCandidate'].count(anchor) == 1]
+            if len(owners) == 1:
+                owners[0].setdefault('contentTables', []).append(table)
+            else:
+                issues.append(f'PDF page {page}: table ownership needs review; retain the original lines.')
+    return shared
 
 
 def split_parts(records):
@@ -262,7 +325,7 @@ def build_bank(root: Path, rows: list[dict], keys: list[str]|None=None):
     bank=dict(schemaVersion=1,status='local_draft_unreleased',studentAccess=False,course='igcse',
         subject=rows[0]['subject'],papers=[],questions=[],extractorVersion=VERSION,
         provenance=[dict(role=role,method='native_pdf',guidelineId='akuru-igcse-pastpapers',
-            guidelineVersion='1.3.0',processedAt=datetime.now(timezone.utc).isoformat(),
+            guidelineVersion='1.7.0',processedAt=datetime.now(timezone.utc).isoformat(),
             notes='Deterministic native-layout proposal. Not visually or semantically approved; no AI model used.')
             for role in ['paper','scheme','report']])
     for key,items in sorted(grouped.items()):
@@ -278,6 +341,7 @@ def build_bank(root: Path, rows: list[dict], keys: list[str]|None=None):
         paper=selected['question'];expected=110 if paper['component'][0]=='1' else 70
         with pymupdf.open(root/paper['path']) as pdf:
             records=line_records(pdf)
+            tables=question_page_tables(pdf, records)
             totals=[]
             for number,page in enumerate(pdf,1):
                 for m in TOTAL.finditer(page.get_text()):totals.append((int(m[1]),int(m[2]),number))
@@ -304,6 +368,7 @@ def build_bank(root: Path, rows: list[dict], keys: list[str]|None=None):
                 for r in region[1:]:
                     if r['x']<85 and re.match(rf'^{q}\s+\(',r['text']):r['text']=re.sub(rf'^{q}\s+','',r['text'])
                 stem,parts,issues=split_parts(region)
+                shared_tables=attach_question_tables(region,stem,parts,tables,issues)
                 if len(parts)==1 and parts[0]['label']=='' and parts[0]['marks']==0:
                     parts[0]['marks']=marks
                     issues.append('Whole-question mark allocation taken from the explicit question total; no separate allocation is printed.')
@@ -323,7 +388,7 @@ def build_bank(root: Path, rows: list[dict], keys: list[str]|None=None):
                         report_rows=[dict(pages=reviewed_pages,text='\n'.join(report_pdf[p-1].get_text() for p in reviewed_pages))]
                 scheme_pages=sorted({p for part in parts for p in part['schemePages']})
                 bank['questions'].append(dict(paperKey=key,component=paper['component'],number=str(q),marks=marks,
-                    sharedStemExtractionCandidate=stem,rawQuestionExtraction=clean_text(region),studentPrompt=None,
+                    sharedStemExtractionCandidate=stem,**({'sharedTables': shared_tables} if shared_tables else {}),rawQuestionExtraction=clean_text(region),studentPrompt=None,
                     subparts=parts,source=dict(questionPdfPages=sorted({r['page'] for r in region}),schemePdfPages=scheme_pages,
                         reportHeadingCandidatePdfPages=sorted({p for item in report_rows for p in item['pages']})),
                     markScheme=dict(rawExtraction='\n\n'.join(p['schemeExtractionCandidate'] for p in parts),markingPoints=[]),

@@ -352,3 +352,14 @@ test('karyotype formatting keeps the instruction and leaves chromosome labels in
   });
   assert.equal(tutorQuestionLayout(prompt, []).beforeVisuals, prompt);
 });
+
+test('structured exam table appears once with intentional blanks and surrounding prose', async () => {
+  const { TutorQuestionContent } = await import(questionContentURL);
+  const html = render(TutorQuestionContent, {
+    content: 'Water is one example.\n| Role | Substance |\n| Example | Water |\n| Digests fat |  |\nGive another example.',
+  });
+  assert.equal((html.match(/<table/g) || []).length, 1);
+  assert.match(html, /<td>Digests fat<\/td><td><\/td>/);
+  assert.ok(html.indexOf('Water is one example.') < html.indexOf('<table'));
+  assert.ok(html.indexOf('Give another example.') > html.indexOf('</table>'));
+});

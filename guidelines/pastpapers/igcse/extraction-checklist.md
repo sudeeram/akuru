@@ -1,10 +1,10 @@
 # Per-batch past-paper extraction checklist
 
-Standard: `akuru-igcse-pastpapers` 1.5.0
+Standard: `akuru-igcse-pastpapers` 1.7.0
 
 Created: 2026-10-31
 
-Last updated: 2026-11-11
+Last updated: 2026-11-28
 
 Status: required review record; not all checks are automatically enforced by AKURU.
 
@@ -64,3 +64,10 @@ Compare with [reviewed examples](reviewed-examples.md): Q2 boundaries/options an
 ## Reassessment batches
 
 Also follow [source comparison and confidence reassessment](source-comparison-and-confidence-reassessment.md). Record the frozen baseline, source-specific inspection scope, intended corrections, saved revisions/content hashes, append-only assessment versions and final threshold counts. Keep source conflicts and any untranscribed handwritten material explicit. Existing extraction triage and approvals must not be overwritten to meet a confidence target.
+
+## Structured question table checks
+
+- Confirm every eligible table has the correct PDF page and bounds, exact unique source span, question scope and reading order.
+- Compare headers, units, rows, cells and intentional answer blanks against the original. Check a duplicated term that also appears legitimately outside the grid.
+- Verify the Student sees one table and retains nearby instructions. For a multiple-choice table, check that the answer control lists option letters without repeating the rows.
+- Route ambiguous or complex tables to a crop review and record the reason. Confirm pending table proposals prevent final reassessment.

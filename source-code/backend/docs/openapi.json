@@ -6666,6 +6666,51 @@
         "title": "GuidedPracticeStart",
         "type": "object"
       },
+      "GuidedWorkingSubmission": {
+        "properties": {
+          "answer": {
+            "default": "",
+            "maxLength": 7500,
+            "title": "Answer",
+            "type": "string"
+          },
+          "contentType": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "application/pdf"
+            ],
+            "title": "Contenttype",
+            "type": "string"
+          },
+          "fileBase64": {
+            "maxLength": 6990508,
+            "minLength": 4,
+            "title": "Filebase64",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "requestKey": {
+            "maxLength": 100,
+            "minLength": 8,
+            "title": "Requestkey",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestKey",
+          "filename",
+          "contentType",
+          "fileBase64"
+        ],
+        "title": "GuidedWorkingSubmission",
+        "type": "object"
+      },
       "HintInteractionRequest": {
         "properties": {
           "idempotencyKey": {
@@ -8703,7 +8748,6 @@
           },
           "partLabel": {
             "maxLength": 40,
-            "minLength": 1,
             "title": "Partlabel",
             "type": "string"
           },
@@ -9896,6 +9940,105 @@
           "message"
         ],
         "title": "QuestionPoolDiagnosticResponse",
+        "type": "object"
+      },
+      "QuestionTable": {
+        "additionalProperties": false,
+        "description": "A rectangular source table anchored to the verbatim extraction.",
+        "properties": {
+          "bounds": {
+            "$ref": "#/components/schemas/QuestionTableBounds"
+          },
+          "headers": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 2,
+            "title": "Headers",
+            "type": "array"
+          },
+          "page": {
+            "exclusiveMinimum": 0.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "maxItems": 12,
+              "minItems": 2,
+              "type": "array"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          },
+          "sourceText": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Sourcetext",
+            "type": "string"
+          },
+          "status": {
+            "default": "proposed",
+            "enum": [
+              "proposed",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "bounds",
+          "sourceText",
+          "headers",
+          "rows"
+        ],
+        "title": "QuestionTable",
+        "type": "object"
+      },
+      "QuestionTableBounds": {
+        "properties": {
+          "x0": {
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "title": "X0",
+            "type": "number"
+          },
+          "x1": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "X1",
+            "type": "number"
+          },
+          "y0": {
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y0",
+            "type": "number"
+          },
+          "y1": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Y1",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x0",
+          "y0",
+          "x1",
+          "y1"
+        ],
+        "title": "QuestionTableBounds",
         "type": "object"
       },
       "QuotaAmount": {
@@ -11303,6 +11446,14 @@
             "title": "Assessmentreadinessreason",
             "type": "string"
           },
+          "contentTables": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionTable"
+            },
+            "maxItems": 20,
+            "title": "Contenttables",
+            "type": "array"
+          },
           "coverage": {
             "default": "unreviewed",
             "enum": [
@@ -11497,6 +11648,14 @@
             "maxLength": 12000,
             "title": "Sharedstem",
             "type": "string"
+          },
+          "sharedTables": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionTable"
+            },
+            "maxItems": 20,
+            "title": "Sharedtables",
+            "type": "array"
           },
           "visualAltText": {
             "default": "",
@@ -12304,7 +12463,7 @@
           },
           "sharedFields": {
             "additionalProperties": true,
-            "maxProperties": 4,
+            "maxProperties": 5,
             "title": "Sharedfields",
             "type": "object"
           },
@@ -16010,6 +16169,18 @@
             },
             "title": "Topictitles",
             "type": "array"
+          },
+          "working": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Working"
           }
         },
         "required": [
@@ -42920,6 +43091,204 @@
           }
         },
         "summary": "Guided Practice Start",
+        "tags": [
+          "tutoring"
+        ]
+      }
+    },
+    "/api/v1/tutoring/sessions/{session_ref}/guided-practice/{set_ref}/answer-with-working": {
+      "post": {
+        "operationId": "guided_answer_with_working_api_v1_tutoring_sessions__session_ref__guided_practice__set_ref__answer_with_working_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_ref",
+            "required": true,
+            "schema": {
+              "title": "Session Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "set_ref",
+            "required": true,
+            "schema": {
+              "title": "Set Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidedWorkingSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TutorAgentTurnResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Guided Answer With Working",
+        "tags": [
+          "tutoring"
+        ]
+      }
+    },
+    "/api/v1/tutoring/sessions/{session_ref}/guided-practice/{set_ref}/working": {
+      "get": {
+        "operationId": "guided_working_download_api_v1_tutoring_sessions__session_ref__guided_practice__set_ref__working_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_ref",
+            "required": true,
+            "schema": {
+              "title": "Session Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "set_ref",
+            "required": true,
+            "schema": {
+              "title": "Set Ref",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "akuru_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Akuru Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Permission denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation failed"
+          }
+        },
+        "summary": "Guided Working Download",
         "tags": [
           "tutoring"
         ]

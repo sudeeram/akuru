@@ -216,7 +216,8 @@ def _record_safety(db: Session, session, assistant_turn) -> None:
 
 
 def complete_turn(db: Session, settings: Settings, principal: Principal, session_ref: str,
-                  payload: TutorAgentTurnRequest, generator: Generator | None = None) -> TutorAgentTurnResponse:
+                  payload: TutorAgentTurnRequest, generator: Generator | None = None,
+                  *, working=None, storage=None) -> TutorAgentTurnResponse:
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TEXT)
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TOOLS)
     session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True)
@@ -235,7 +236,7 @@ def complete_turn(db: Session, settings: Settings, principal: Principal, session
                 or not current.provenance.get('guidedPractice')):
             raise DomainError('guided_question_changed', 'This Guided Tutor question has changed. Reload Practice before continuing.', 409)
         reply = tutor_question_sets.handle(db, settings, principal, session,
-            payload.model_copy(update={'teachingMode': 'guided_practice'}), generator)
+            payload.model_copy(update={'teachingMode': 'guided_practice'}), generator, working=working, storage=storage)
         if reply is None:
             raise DomainError('guided_action_invalid', 'Choose a Guided Tutor action or submit an answer.', 422)
         return reply
@@ -268,7 +269,7 @@ def complete_turn(db: Session, settings: Settings, principal: Principal, session
         _record_safety(db, session, repository.replay(db, session.id, payload.requestKey))
         return discovery
     from app.services import tutor_question_sets
-    set_reply = tutor_question_sets.handle(db, settings, principal, session, payload, generator)
+    set_reply = tutor_question_sets.handle(db, settings, principal, session, payload, generator, storage=storage)
     if set_reply is not None:
         return set_reply
     from app.services import tutor_past_papers

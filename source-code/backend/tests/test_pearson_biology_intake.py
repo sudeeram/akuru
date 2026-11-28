@@ -321,3 +321,31 @@ def test_table_notation_restoration_tolerates_font_run_padding():
     line = {'spans':[dict(text='2.53 x 10',size=10,flags=0,origin=(10,30)),dict(text='14 ',size=6,flags=1,origin=(60,26)),dict(text=' (2)  ',size=10,flags=0,origin=(70,30))]}
     page = Row(get_text=lambda mode: {'blocks':[{'type':0,'lines':[line]}]})
     assert intake.restore_native_notation(page,'2.53 x 1014 (2)\n1014') == '2.53 x 10¹⁴ (2)\n1014'
+
+
+def test_native_question_table_binds_to_subpart_and_keeps_blank_cells():
+    import pymupdf
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((55, 100), "(a) Complete the table.")
+        for x in (103, 280, 450):
+            page.draw_line((x, 123), (x, 205))
+        for y in (123, 150, 177, 205):
+            page.draw_line((103, y), (450, y))
+        page.insert_text((110, 144), "Role")
+        page.insert_text((290, 144), "Substance")
+        page.insert_text((110, 169), "Example")
+        page.insert_text((290, 169), "Water")
+        page.insert_text((110, 198), "Digests fat")
+        page.insert_text((63, 224), "Give one further example.")
+        page.insert_text((452, 250), "(2)")
+        records = intake.line_records(pdf)
+        table_candidates = intake.question_page_tables(pdf, records)
+        stem, parts, issues = intake.split_parts(records)
+        assert intake.attach_question_tables(records, stem, parts, table_candidates, issues) == []
+        table, = parts[0]['contentTables']
+        assert table['headers'] == ['Role', 'Substance']
+        assert table['rows'] == [['Example', 'Water'], ['Digests fat', '']]
+        assert 'Give one further example.' not in table['sourceText']
+        assert table['status'] == 'proposed'

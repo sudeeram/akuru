@@ -301,3 +301,40 @@ def test_renewed_release_does_not_duplicate_student_selection_or_remove_history(
 @pytest.mark.parametrize("part,expected", [("", "5"), ("b", "5(b)"), ("b(ii)", "5(b)(ii)")])
 def test_nested_part_labels_follow_exam_notation(part, expected):
     assert service.question_label(5, part) == expected
+
+
+@pytest.mark.integration
+def test_reviewed_table_is_frozen_once_in_tutor_release(auth_client, monkeypatch):
+    from app.models import OfficialPaperReviewQuestion, TutorPaperRelease
+
+    client, headers, db, root, _, topic, paper, scheme, _ = _ready(auth_client, monkeypatch)
+    row = db.scalar(select(OfficialPaperReviewQuestion))
+    row.status = 'unreviewed'
+    db.commit()
+    payload = _question(paper, scheme, topic)
+    payload['expectedRevision'] = 1
+    data = payload['data']
+    part = data['parts'][0]
+    page = part['paperSources'][0]['page']
+    raw = 'Role\nName\nExample\nWater\nDigests fat'
+    part['prompt'] += '\n' + raw + '\nComplete the table.'
+    data['prompt'] += '\n' + raw + '\nComplete the table.'
+    part['contentTables'] = [{
+        'page': page, 'bounds': {'x0': .2, 'y0': .3, 'x1': .7, 'y1': .6},
+        'sourceText': raw, 'headers': ['Role', 'Name'],
+        'rows': [['Example', 'Water'], ['Digests fat', '']], 'status': 'proposed',
+    }]
+    rejected = client.post(root + '/questions', headers=headers, json=payload)
+    assert rejected.status_code == 409 and rejected.json()['error']['code'] == 'question_table_review_required'
+    part['contentTables'][0]['status'] = 'approved'
+    saved = client.post(root + '/questions', headers=headers, json=payload)
+    assert saved.status_code == 200, saved.text
+    revision = db.scalar(select(OfficialPaperReviewQuestion)).revision
+    released = client.post(root + '/questions/1/chat-release', headers=headers, json={
+        'partLabel': 'a', 'revision': revision, 'confirmSelfContained': True,
+    })
+    assert released.status_code == 200, released.text
+    snapshot = db.scalar(select(TutorPaperRelease)).snapshot['part']
+    assert raw not in snapshot['prompt']
+    assert snapshot['prompt'].count('| Role | Name |') == 1
+    assert '| Digests fat |  |\nComplete the table.' in snapshot['prompt']

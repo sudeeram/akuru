@@ -276,3 +276,17 @@ export const startGuidedQuestion = (sessionRef: string, releaseId: string, reque
     method: 'POST',
     body: { releaseId, requestKey },
   });
+
+
+export async function submitGuidedWorking(sessionRef: string, setRef: string, answer: string, file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const chunks: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
+  }
+  const fileBase64 = btoa(chunks.join(''));
+  return request<TutorAgentReply>(`tutoring/sessions/${sessionRef}/guided-practice/${setRef}/answer-with-working`, {
+    method: 'POST',
+    body: { requestKey: crypto.randomUUID(), answer, filename: file.name, contentType: file.type, fileBase64 },
+  }).finally(refreshStudentWallet);
+}

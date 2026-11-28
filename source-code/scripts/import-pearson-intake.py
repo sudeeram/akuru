@@ -165,9 +165,11 @@ def rich_seed_matches(bank, response):
     for q in bank['questions']:
         live=next((item for item in response['questions'] if item['number']==q['number']),None)
         if not live or live['status']!='unreviewed' or live['data']['prompt']!=q['rawQuestionExtraction']:return False
+        if live['data'].get('sharedTables', []) != q.get('sharedTables', []):return False
         if len(live['data']['parts'])!=len(q['subparts']):return False
         for part,actual in zip(q['subparts'],live['data']['parts']):
             if actual['label']!=part['label'] or actual['marks']!=part['marks'] or actual['prompt']!=part['extractionCandidate']:return False
+            if actual.get('contentTables', []) != part.get('contentTables', []):return False
             if actual['status']!='unreviewed' or actual['assessmentReadiness']!='manual_only' or actual['topicRefs'] or actual['coverage']!='unreviewed':return False
             for field,expected in part['reviewProposal'].items():
                 if field=='markingPoints':expected=[dict(dependsOn=None,followThrough=False,acceptedAnswers=[],**point) for point in expected]

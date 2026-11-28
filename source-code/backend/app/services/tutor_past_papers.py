@@ -104,12 +104,14 @@ def manually_adjudicated(db, question, part, analysis):
 def validate_release(db, workspace, question, label, *, require_curriculum=False):
     """Shared manual/automatic/access validator; isolate a self-contained part safely."""
     from .question_auto_approval import current_accuracy
-    from . import paper_curriculum
+    from . import paper_curriculum, question_tables
     official_paper_reviews._validate_bound_versions(db, workspace)
     data = ReviewQuestionData.model_validate(question.review_data)
     part = next((p for p in data.parts if p.label == label), None)
     if question.status in {'excluded', 'needs_correction'} or not part or part.status not in {'approved', 'ai_approved'} or part.coverage != 'supported':
         raise DomainError('practice_review_required', 'Approve the supported subpart and resolve explicit question blockers.', 409)
+    question_tables.validate(data.sharedStem, data.sharedTables, data.paperSources, require_approved=True)
+    question_tables.validate(part.prompt, part.contentTables, part.paperSources, require_approved=True)
     from .review_scopes import current_analysis
     analysis = current_analysis(db, workspace, question, label)
     assessed = next((p for p in analysis.analysis_data['parts'] if p['label'] == label), None) if analysis else None
@@ -190,6 +192,9 @@ def release_part(db, principal, paper_id, number, payload, *, automatic=False, c
     if not guidance_allowed:
         snapshot_part['examinerAdvice'] = ''
     if not row:
+        from .question_tables import public_visuals, render
+        snapshot_part['visualAssetIds'] = [str(value) for value in public_visuals(db, part.visualAssetIds, part.contentTables)]
+        snapshot_part['prompt'] = render(part.prompt, part.contentTables)
         row = TutorPaperRelease(question_id=q.id, part_label=part.label, revision=q.revision,
             fingerprint=source_hash, released_by=principal.user.id, snapshot={
                 'paperId': str(paper.id), 'paperVersionId': str(w.paper_version_id),
@@ -198,8 +203,8 @@ def release_part(db, principal, paper_id, number, payload, *, automatic=False, c
                 'reportVersionId': str(w.report_version_id) if w.report_version_id else None,
                 'paperTitle': paper.title, 'subjectId': paper.subject_id,
                 'component': paper.component, 'year': paper.publication_year, 'session': paper.exam_session,
-                'number': q.number, 'sharedStem': data.sharedStem,
-                'sharedVisuals': [str(v) for v in data.visualAssetIds],
+                'number': q.number, 'sharedStem': render(data.sharedStem, data.sharedTables),
+                'sharedVisuals': [str(v) for v in public_visuals(db, data.visualAssetIds, data.sharedTables)],
                 'part': snapshot_part, 'selfContainedConfirmed': True,
                 'releaseFingerprintVersion': 2, 'sourceFingerprint': fingerprint(q, w), 'topicPublications': publications, 'evidenceContentHash': evidence_hash,
                 'releasePolicy': 'auto-tutor-release-v1' if automatic else 'manual',

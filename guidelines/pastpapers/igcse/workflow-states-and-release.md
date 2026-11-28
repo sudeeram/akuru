@@ -1,8 +1,8 @@
 # Workflow states, final assessment and Tutor release
 
-Standard: `akuru-igcse-pastpapers` 1.5.0
+Standard: `akuru-igcse-pastpapers` 1.7.0
 
-Last updated: 2026-11-12
+Last updated: 2026-11-28
 
 Status: implemented in production release `314d3e4`. Individual papers still require their recorded source/image/curriculum/scoring gates; deployment does not mark a paper complete. See the implementation plan and acceptance evidence for pilot results and remaining per-paper content work. This document does not itself authorise model spending or production data changes.
 
@@ -40,3 +40,7 @@ Material changes to wording, rubric, source versions/links, visual crop bytes/la
 Reassess the latest saved revision after manual image review, then run guarded approval and release only in an explicitly authorised workflow. Assessment-only/provenance-only actions must not incidentally approve or release content. Audit automatic transitions and use idempotent, revision-protected writes. Student access still requires enrolment, cumulative topic coverage and authorised reveal rules. Formal assessments must not expose private answers or examiner examples.
 
 Verify initial and independent milestone transitions, partial/stale states, source conflicts, exactly 75% versus above 75%, image and scoring blockers, multiple-paper reports, no applicable commentary, exclusions, concurrent edits, withdrawals and Student access. Record executed checks rather than claiming planned automation ran.
+
+## Structured question tables in future imports
+
+Step 1 binds each extractable table to its exact source and question scope. The Admin confirms the table cells in question review. Step 2 applies to any required fallback crop. Step 3 checks the confirmed table together with the final wording and evidence. Outstanding structured-table reviews block reassessment and approval. This extension applies to new imports and does not backfill existing review records.

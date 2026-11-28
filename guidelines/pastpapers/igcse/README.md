@@ -2,11 +2,11 @@
 
 Guideline ID: `akuru-igcse-pastpapers`
 
-Version: `1.6.0`
+Version: `1.7.0`
 
 Created: 2026-10-21
 
-Last updated: 2026-11-18
+Last updated: 2026-11-28
 
 Status: documented standard; automated enforcement is incomplete.
 
@@ -106,3 +106,7 @@ These Markdown rules do not automatically configure OCR or enforce every gate in
 - [2026-11-11 June 2025 Biology exact-evidence linking](reviews/2026-11-11-june-2025-exact-evidence-linking.md) — 554 source-region associations across all 156 subparts; current confidence, guarded AI approval and retained visual/source-conflict gates.
 
 - [Prepared source corrections and carry-forward](prepared-review-workflow.md): source-faithful targeted corrections, honest provenance, immutable preview/apply and independent scoring/release gates.
+
+## Structured question tables
+
+Extractor 1.4 proposes source-bound, rectangular question tables during native PDF extraction. Step 1 checks ownership and source fidelity. The Admin confirms the cells before final reassessment. Complex or uncertain layouts continue through crop review. Existing imported papers need a separate backfill. See the [layout profile](pearson-edexcel-layout.md) and [data contract](data-contract.md).
