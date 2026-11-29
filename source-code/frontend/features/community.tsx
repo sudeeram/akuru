@@ -350,16 +350,16 @@ export function StudentCommunity({
   navigate: (path: string) => void;
 }) {
   const tabs = [
+    'feed',
     'discover',
     'following',
     'followers',
-    'feed',
     'settings',
     'blocked',
   ] as const;
   const tab = tabs.includes(search.section as (typeof tabs)[number])
     ? (search.section as (typeof tabs)[number])
-    : 'discover';
+    : tabs[0];
   const page = Math.max(1, Number(search.page) || 1);
   const course = typeof search.course === 'string' ? search.course : '';
   const subject = typeof search.subject === 'string' ? search.subject : '';
@@ -438,7 +438,7 @@ export function StudentCommunity({
       setBusy(false);
     }
   };
-  const person = (member: CommunityMember, controls = true) => (
+  const person = (member: CommunityMember, context: 'profile' | 'blocked' | 'feed' = 'profile') => (
     <article key={member.ref} className="community-person">
       <div className="community-person-identity">
         <span className="community-avatar">
@@ -473,7 +473,7 @@ export function StudentCommunity({
           )}
         </div>
       </div>
-      {controls && (
+      {(context === 'profile' || (context === 'feed' && !member.following)) && (
         <div className="community-person-actions">
           <Button
             disabled={busy}
@@ -494,23 +494,25 @@ export function StudentCommunity({
                 : 'Follow'}
             {!member.following && <UserPlus size={15} />}
           </Button>
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => {
-              setReason('inappropriate_name');
-              setReport(member);
-            }}
-          >
-            Report
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setBlocking(member)}
-          >
-            Block
-          </Button>
+          {context === 'profile' && (<>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setReason('inappropriate_name');
+                setReport(member);
+              }}
+            >
+              Report
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setBlocking(member)}
+            >
+              Block
+            </Button>
+          </>)}
         </div>
       )}
     </article>
@@ -574,7 +576,7 @@ export function StudentCommunity({
               <div className="community-grid">
                 {blocked.data.members.map((m) => (
                   <div key={m.ref}>
-                    {person(m, false)}
+                    {person(m, 'blocked')}
                     <Button
                       variant="outline"
                       disabled={busy}
@@ -652,7 +654,7 @@ export function StudentCommunity({
                   <time dateTime={n.createdAt}>
                     {new Date(n.createdAt).toLocaleString()}
                   </time>
-                  {person(n.actor)}
+                  {person(n.actor, 'feed')}
                   <Button
                     variant="ghost"
                     disabled={busy}
