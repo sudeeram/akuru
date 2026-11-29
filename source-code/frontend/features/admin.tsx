@@ -16,7 +16,7 @@ import {
   StatusBadge,
 } from '@/components/portal/badges';
 import { useEffect, useState } from 'react';
-import { BookOpen, ClipboardCheck, GraduationCap, Users } from 'lucide-react';
+import { BookOpen, ClipboardCheck, GraduationCap, Pencil, Search, Users } from 'lucide-react';
 import { MetricCard } from '@/components/portal/dashboard-widgets';
 import {
   FilterToolbar,
@@ -27,6 +27,7 @@ import {
 import { useWorkspaceSearch } from '@/lib/use-workspace-search';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -270,6 +271,7 @@ export function AdminWorkspace(p: Props) {
     [password, setPassword] = useState('');
   const [parentId, setParentId] = useState(''),
     [editId, setEditId] = useState('');
+  const [pastPaperChatEnabled, setPastPaperChatEnabled] = useState(false);
   const [initialEnrolment, setInitialEnrolment] = useState('');
   const [resetTarget, setResetTarget] = useState<{
     publicRef: string;
@@ -393,18 +395,21 @@ export function AdminWorkspace(p: Props) {
     [blueprintQuestions, setBlueprintQuestions] = useState('4'),
     [blueprintSkills, setBlueprintSkills] = useState('knowledge, application');
   const parents = p.data.accounts.filter((a) => a.role === 'parent');
-  const accountSearch = filters.q.trim().toLowerCase();
+  const [studentQuery, setStudentQuery] = useState(filters.q);
+  const [parentQuery, setParentQuery] = useState('');
+  const studentSearch = studentQuery.trim().toLowerCase();
+  const parentSearch = parentQuery.trim().toLowerCase();
   const filteredStudents = p.data.students.filter((item) =>
-    `${item.name} ${item.username} ${courseOnly ? item.level : item.grade}`.toLowerCase().includes(accountSearch));
+    `${item.name} ${item.username} ${courseOnly ? item.level : item.grade}`.toLowerCase().includes(studentSearch));
   const filteredParents = parents.filter((item) =>
-    `${item.name} ${item.username}`.toLowerCase().includes(accountSearch));
-  const accountPagination = useAccountTablePagination(filteredStudents.length + filteredParents.length, accountSearch);
-  const studentCount = filteredStudents.length;
-  const pagedStudents = filteredStudents.slice(accountPagination.start, accountPagination.end);
-  const pagedParents = filteredParents.slice(Math.max(0, accountPagination.start - studentCount),
-    Math.max(0, accountPagination.end - studentCount));
+    `${item.name} ${item.username}`.toLowerCase().includes(parentSearch));
+  const studentPagination = useAccountTablePagination(filteredStudents.length, studentSearch);
+  const parentPagination = useAccountTablePagination(filteredParents.length, parentSearch);
+  const pagedStudents = filteredStudents.slice(studentPagination.start, studentPagination.end);
+  const pagedParents = filteredParents.slice(parentPagination.start, parentPagination.end);
   const lastLogin = (value?: string | null) =>
     value ? new Date(value).toLocaleString() : 'Never signed in';
+  const editedStudent = p.data.students.find((student) => student.id === editId);
   const [tutorStudent, setTutorStudent] = useState<Student | null>(null);
   const [tutorMode, setTutorMode] = useState<'none' | 'pilot'>('pilot');
   const [tutorExpiry, setTutorExpiry] = useState('');
@@ -731,13 +736,13 @@ export function AdminWorkspace(p: Props) {
   function enrolmentDraftKey(
     name: string, parentId: string, grade: string, term: string,
     progression: string[], subjects: string[],
-    courseId: string,
+    courseId: string, pastPaperAccess: boolean,
   ) {
-    return JSON.stringify([name, parentId, courseOnly ? [courseId] : [grade, term, [...progression].sort()], [...subjects].sort()]);
+    return JSON.stringify([name, parentId, courseOnly ? [courseId] : [grade, term, [...progression].sort()], [...subjects].sort(), pastPaperAccess]);
   }
 
   const accountDirty = editId
-    ? initialEnrolment !== enrolmentDraftKey(name, parentId, grade, term, progression, enrolled, courseId)
+    ? initialEnrolment !== enrolmentDraftKey(name, parentId, grade, term, progression, enrolled, courseId, pastPaperChatEnabled)
     : Boolean(password || username || name);
 
   function edit(s: Student) {
@@ -746,7 +751,7 @@ export function AdminWorkspace(p: Props) {
     const initialProgression = (s.progression || [{ grade: s.grade, term: s.term }])
       .map((period) => `${period.grade}|${period.term}`);
     setInitialEnrolment(enrolmentDraftKey(
-      s.name, s.parentId, initialGrade, initialTerm, initialProgression, s.subjects, s.courseId || 'igcse',
+      s.name, s.parentId, initialGrade, initialTerm, initialProgression, s.subjects, s.courseId || 'igcse', Boolean(s.pastPaperChatEnabled),
     ));
     setAccountOpen(true);
     setEditId(s.id);
@@ -758,6 +763,7 @@ export function AdminWorkspace(p: Props) {
     setTerm(initialTerm);
     setProgression(initialProgression);
     setEnrolled(s.subjects);
+    setPastPaperChatEnabled(Boolean(s.pastPaperChatEnabled));
   }
   const subjectPicker = (
     <Picker
@@ -1005,7 +1011,10 @@ export function AdminWorkspace(p: Props) {
               open={accountOpen}
               onOpenChange={(open) => {
                 setAccountOpen(open);
-                if (!open) setPassword('');
+                if (!open) {
+                  setPassword('');
+                  setTutorStudent(null);
+                }
               }}
               title={editId ? 'Edit learner enrolment' : 'Create account'}
               dirty={accountDirty}
@@ -1029,10 +1038,12 @@ export function AdminWorkspace(p: Props) {
                               parentId,
                               ...(courseOnly ? { courseId } : { level: 'iGCSE', grade, term, progression }),
                               subjects: enrolled,
+                              ...(editId ? { pastPaperChatEnabled } : {}),
                             }
                           : { username, name, password, role },
                       );
                       setAccountOpen(false);
+                      setTutorStudent(null);
                       setPassword('');
                       setEditId('');
                       setUsername('');
@@ -1095,6 +1106,22 @@ export function AdminWorkspace(p: Props) {
                       selected={enrolled}
                       change={setEnrolled}
                     />
+                    {editId && (
+                      <div className="past-paper-access-switch">
+                        <div>
+                          <label htmlFor="learner-past-paper-chat">Past-paper chat</label>
+                          <small id="learner-past-paper-chat-description">
+                            Allow official past-paper questions in Guided Tutor and Tutor Room.
+                          </small>
+                        </div>
+                        <Switch
+                          id="learner-past-paper-chat"
+                          aria-describedby="learner-past-paper-chat-description"
+                          checked={pastPaperChatEnabled}
+                          onCheckedChange={setPastPaperChatEnabled}
+                        />
+                      </div>
+                    )}
                   </>
                 )}
                 <div className="button-row">
@@ -1104,9 +1131,11 @@ export function AdminWorkspace(p: Props) {
                   {editId && (
                     <Button
                       variant="outline"
+                      type="button"
                       onClick={() => {
-                        setEditId('');
-                        setName('');
+                        if (accountDirty && !window.confirm('Discard unsaved changes?')) return;
+                        setAccountOpen(false);
+                        setTutorStudent(null);
                       }}
                     >
                       Cancel edit
@@ -1114,28 +1143,25 @@ export function AdminWorkspace(p: Props) {
                   )}
                 </div>
               </form>
-            </EditorDrawer>
-            <section className="panel">
-              <h2>Learners & family accounts</h2>
-              <FilterToolbar
-                search={filters.q}
-                onSearch={(q) => setFilters({ q })}
-                placeholder="Find learner or parent…"
-                onClear={() => setFilters({ q: '' })}
-              >
-                <Button
-                  onClick={() => {
-                    setEditId('');
-                    setUsername('');
-                    setName('');
-                    setPassword('');
-                    setRole('parent');
-                    setAccountOpen(true);
-                  }}
-                >
-                  Create account
-                </Button>
-              </FilterToolbar>
+              {editedStudent && (
+                <section className="panel stack" aria-label="Learner account actions">
+                  <h3>Account actions</h3>
+                  <div className="button-row">
+                    <Button type="button" variant="outline" disabled={busy}
+                      onClick={() => editTutorRelease(editedStudent)}>
+                      Edit Tutor release
+                    </Button>
+                    <Button type="button" variant="outline" disabled={busy}
+                      onClick={() => setResetTarget({
+                        publicRef: editedStudent.accountRef,
+                        name: editedStudent.name,
+                        username: editedStudent.username,
+                      })}>
+                      Reset password
+                    </Button>
+                  </div>
+                </section>
+              )}
               {tutorStudent && (
                 <form
                   className="panel stack"
@@ -1172,113 +1198,157 @@ export function AdminWorkspace(p: Props) {
                   </div>
                 </form>
               )}
-              <div className="admin-table-wrap">
-                <table
-                  className="admin-table"
-                  aria-label="Learners and family accounts"
+            </EditorDrawer>
+            <section className="panel family-account-tables">
+              <header className="family-account-heading">
+                <h2>Learners & family accounts</h2>
+                <Button
+                  onClick={() => {
+                    setEditId('');
+                    setUsername('');
+                    setName('');
+                    setPassword('');
+                    setRole('parent');
+                    setAccountOpen(true);
+                  }}
                 >
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Role / learning context</th>
-                      <th>Last login</th>
-                      <th>Tutor release</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pagedStudents.map((item) => (
-                        <tr key={item.id}>
-                          <td>
-                            <strong>{item.name}</strong>
-                            <br />
-                            <small>@{item.username}</small>
-                          </td>
-                          <td>
-                            Student · {learnerLevel(item, courseOnly)}
-                            <br />
-                            <small>
-                              {item.needsConfiguration
-                                ? 'Configuration required'
-                                : `${item.subjects.length} enrolled subjects`}
-                            </small>
-                          </td>
-                          <td>{lastLogin(item.lastLoginAt)}</td>
-                          <td>
-                            {item.tutorRelease?.mode === 'standing' ? (
-                              <strong>Standing Tutor release</strong>
-                            ) : item.tutorRelease?.mode === 'pilot' ? (
-                              <>
-                                <strong>
-                                  {item.tutorRelease.expired
-                                    ? 'Pilot expired'
-                                    : 'Limited-time pilot'}
-                                </strong>
-                                <br />
-                                <small>
-                                  {item.tutorRelease.expired ? 'Expired' : 'Expires'}{' '}
-                                  {lastLogin(item.tutorRelease.expiresAt)}
-                                </small>
-                              </>
-                            ) : item.tutorRelease?.mode === 'none' ? (
-                              'No individual Tutor grant'
-                            ) : (
-                              'Unavailable'
-                            )}
-                          </td>
-                          <td>
-                            <div className="button-row">
+                  Create account
+                </Button>
+              </header>
+              <section className="family-account-group" aria-label="Students accounts">
+                <div className="family-account-heading">
+                  <h3>Students</h3>
+                  <div className="family-account-search">
+                    <Search aria-hidden="true" size={16} />
+                    <Input type="search" aria-label="Search students"
+                      placeholder="Search students…" value={studentQuery}
+                      onChange={(event) => setStudentQuery(event.target.value)} />
+                  </div>
+                </div>
+                <div className="admin-table-wrap">
+                  <table
+                    className="admin-table"
+                    aria-label="Students"
+                  >
+                    <thead>
+                      <tr>
+                        <th>Name</th>
+                        <th>Learning context</th>
+                        <th>Last login</th>
+                        <th>Tutor release</th>
+                        <th>Past-paper chat</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pagedStudents.map((item) => (
+                          <tr key={item.id}>
+                            <td>
+                              <strong>{item.name}</strong>
+                              <br />
+                              <small>@{item.username}</small>
+                            </td>
+                            <td>
+                              {learnerLevel(item, courseOnly)}
+                              <br />
+                              <small>
+                                {item.needsConfiguration
+                                  ? 'Configuration required'
+                                  : `${item.subjects.length} enrolled subjects`}
+                              </small>
+                            </td>
+                            <td>{lastLogin(item.lastLoginAt)}</td>
+                            <td>
+                              {item.tutorRelease?.mode === 'standing' ? (
+                                <strong>Standing Tutor release</strong>
+                              ) : item.tutorRelease?.mode === 'pilot' ? (
+                                <>
+                                  <strong>
+                                    {item.tutorRelease.expired
+                                      ? 'Pilot expired'
+                                      : 'Limited-time pilot'}
+                                  </strong>
+                                  <br />
+                                  <small>
+                                    {item.tutorRelease.expired ? 'Expired' : 'Expires'}{' '}
+                                    {lastLogin(item.tutorRelease.expiresAt)}
+                                  </small>
+                                </>
+                              ) : item.tutorRelease?.mode === 'none' ? (
+                                'No individual Tutor grant'
+                              ) : (
+                                'Unavailable'
+                              )}
+                            </td>
+                            <td>
+                              <span
+                                className="family-account-status-dot"
+                                data-enabled={Boolean(item.pastPaperChatEnabled)}
+                                role="img"
+                                aria-label={item.pastPaperChatEnabled ? 'Enabled' : 'Disabled'}
+                                title={item.pastPaperChatEnabled ? 'Enabled' : 'Disabled'}
+                              />
+                            </td>
+                            <td>
                               <Button
+                                type="button"
                                 variant="outline"
+                                size="icon-sm"
                                 aria-label={`Edit ${item.name}`}
+                                title={`Edit ${item.name}`}
                                 onClick={() => edit(item)}
                               >
-                                Edit {item.name}
+                                <Pencil aria-hidden="true" />
                               </Button>
-                              <Button variant="outline" onClick={() => editTutorRelease(item)}>
-                                Edit Tutor release
-                              </Button>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+                <AccountTablePagination pagination={studentPagination} />
+                {studentPagination.total === 0 && <Empty title="No students match this search" />}
+              </section>
+              <section className="family-account-group" aria-label="Parents accounts">
+                <div className="family-account-heading">
+                  <h3>Parents</h3>
+                  <div className="family-account-search">
+                    <Search aria-hidden="true" size={16} />
+                    <Input type="search" aria-label="Search parents"
+                      placeholder="Search parents…" value={parentQuery}
+                      onChange={(event) => setParentQuery(event.target.value)} />
+                  </div>
+                </div>
+                <div className="admin-table-wrap">
+                  <table className="admin-table" aria-label="Parents">
+                    <thead>
+                      <tr><th>Name</th><th>Last login</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                      {pagedParents.map((item) => (
+                          <tr key={item.id}>
+                            <td>
+                              <strong>{item.name}</strong>
+                              <br />
+                              <small>@{item.username}</small>
+                            </td>
+                            <td>{lastLogin(item.lastLoginAt)}</td>
+                            <td>
                               <Button
                                 variant="outline"
-                                onClick={() =>
-                                  setResetTarget({
-                                    publicRef: item.accountRef,
-                                    name: item.name,
-                                    username: item.username,
-                                  })
-                                }
+                                onClick={() => setResetTarget(item)}
                               >
                                 Reset password
                               </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    {pagedParents.map((item) => (
-                        <tr key={item.id}>
-                          <td>
-                            <strong>{item.name}</strong>
-                            <br />
-                            <small>@{item.username}</small>
-                          </td>
-                          <td>Parent</td>
-                          <td>{lastLogin(item.lastLoginAt)}</td>
-                          <td>—</td>
-                          <td>
-                            <Button
-                              variant="outline"
-                              onClick={() => setResetTarget(item)}
-                            >
-                              Reset password
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-              <AccountTablePagination pagination={accountPagination} />
-              {accountPagination.total === 0 && <Empty title="No accounts match this search" />}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+                <AccountTablePagination pagination={parentPagination} />
+                {parentPagination.total === 0 && <Empty title="No parents match this search" />}
+              </section>
             </section>
             <CreateOperatorAccount
               accounts={p.data.accounts.filter((account) => account.role === 'operator')}

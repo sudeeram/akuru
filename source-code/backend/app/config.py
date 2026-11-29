@@ -116,7 +116,6 @@ class Settings(BaseSettings):
     tutor_supplementary_enabled: bool = False
     past_paper_auto_release_enabled: bool = True
     tutor_past_paper_chat_enabled: bool = False
-    tutor_past_paper_chat_student_ids: list[UUID] = Field(default_factory=list)
     tutor_text_enabled: bool = False
     tutor_subject_chat_only: bool = True
     tutor_voice_enabled: bool = False

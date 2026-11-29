@@ -25,12 +25,15 @@ export function AccountTablePagination({ pagination }: {
   const { total, page, pageSize, lastPage, start, end, go, resize } = pagination;
   return (
     <nav className="table-pagination" aria-label="Account table pagination">
+      <output className="table-pagination-count">
+        <strong>{end - start} {end - start === 1 ? 'row' : 'rows'} shown</strong>
+        {total > 0 && <span>{start + 1}–{end} of {total} accounts</span>}
+      </output>
       <label>Rows per page
         <select value={pageSize} onChange={(event) => resize(Number(event.target.value))}>
           {pageSizes.map((size) => <option key={size} value={size}>{size}</option>)}
         </select>
       </label>
-      <output>{total ? `${start + 1}–${end} of ${total} accounts` : '0 accounts'}</output>
       <div className="table-pagination-actions">
         <Button type="button" variant="outline" disabled={page <= 1} onClick={() => go(page - 1)}>Previous page</Button>
         <span>Page {page} of {lastPage}</span>

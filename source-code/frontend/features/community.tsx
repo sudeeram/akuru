@@ -271,6 +271,7 @@ function CommunityPreferences({
         <div className="community-identity-summary">
           <div>
             <strong>{settings.publicName || 'No public name yet'}</strong>
+            <MetadataBadge size="xs">{(settings.xp ?? 0).toLocaleString()} XP</MetadataBadge>
             <StatusBadge
               status={
                 settings.enabled && !settings.nameChangeRequired
@@ -450,6 +451,7 @@ export function StudentCommunity({
         </span>
         <div>
           <h3>{member.publicName}</h3>
+          {context !== 'blocked' && <p><MetadataBadge size="xs">{(member.xp ?? 0).toLocaleString()} XP</MetadataBadge></p>}
           {member.subjects.length > 0 && (
             <p className="ak-badge-wrap">
               {member.subjects.map((s) => (

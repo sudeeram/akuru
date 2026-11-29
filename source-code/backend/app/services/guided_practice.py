@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.errors import DomainError
 from app.models import Assessment, TutorQuestionSet
-from app.services import tutor_past_papers as papers, tutor_question_sets as sets, tutor_sessions
+from app.services import tutor_past_papers as papers, tutor_question_sets as sets, tutor_sessions, guided_rewards
 
 
 def catalog(db, settings, principal, subject_id):
@@ -21,7 +21,10 @@ def catalog(db, settings, principal, subject_id):
     releases = papers.selection_pool(papers._iter_eligible(
         db, principal.user.id, subject_id, topic_refs=refs, validate_sources=False,
     ))
+    identities = guided_rewards.identities(db, releases)
+    progress = guided_rewards.stats(db, principal.user.id, {release.question_id for release in releases})
     return [{
+        **progress.get(identities[release.id], {'attemptCount': 0, 'averageStars': None}),
         'releaseId': str(release.id),
         'paperId': release.snapshot['paperId'],
         'paperTitle': release.snapshot['paperTitle'],
@@ -60,12 +63,15 @@ def start(db, settings, principal, session_ref, payload):
         raise DomainError('practice_question_unavailable', 'This question is no longer released for you. Refresh the question list.', 409)
     release = releases[0]
     refs = release.snapshot['part']['topicRefs']
+    item = sets._official_item(release, session, db)
+    item['practiceIdentity'] = guided_rewards.identities(db, releases)[release.id]
     row = TutorQuestionSet(
         public_ref=f'tutor_set_{uuid.uuid4().hex}', session_id=session.id,
         student_id=principal.user.id, request_key=payload.requestKey,
         source_kind='official', requested_count=1, position=0, topic_refs=refs,
-        items=[sets._official_item(release, session, db)],
+        items=[item],
         provenance={'guidedPractice': True, 'topicTitles': [topics[ref] for ref in refs]},
+        created_at=datetime.now(timezone.utc),
     )
     db.add(row)
     db.commit()

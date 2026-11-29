@@ -8,6 +8,8 @@ Start with [Getting started](GETTING-STARTED.md), then read the guide for your r
 - [Student guide](STUDENT-GUIDE.md): term practice, mocks, feedback and study plans.
 - [Data and safety](DATA-AND-SAFETY.md): private data, local accounts and current limitations.
 
+For an environment with course-only enrolment enabled, see the [course enrolment guide](COURSE-ENROLMENT.md).
+
 Phase 1 supports iGCSE, Grade 10 and Grade 11, with Term1, Term2 and Term3.
 Students retain multiple completed/current Grade + Term combinations. A Grade 10
 Term2 student uses both Grade 10 Term1 and Grade 10 Term2 coverage.

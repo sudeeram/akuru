@@ -111,7 +111,7 @@ const parentNav = [
   ['profile', 'My profile', Users],
   ['security', 'Account security', KeyRound],
 ] as const;
-import { StaffCoinWorkspace, StudentCoinIndicator, useStudentWallet } from '@/features/student-coins';
+import { StaffCoinWorkspace, StudentRewards, useStudentWallet } from '@/features/student-coins';
 
 const operatorNav = [
   ['today', 'Account support', Users],
@@ -186,7 +186,7 @@ export function Portal() {
     [password, setPassword] = useState(''),
     [busy, setBusy] = useState(false),
     [selected, setSelected] = useState(''),
-    [subject, setSubject] = useState('maths');
+    [subject, setSubject] = useState('');
   usePortalTools(data?.user.id);
   async function refresh() {
     const result = await authQuery.refetch();
@@ -370,8 +370,8 @@ export function Portal() {
         data?.students[0];
       if (role === 'parent' && learner?.accountRef)
         params.set('learner', learner.accountRef);
-      const chosen = s || String(location.search.subject || subject);
-      if (learner?.subjects.includes(chosen)) params.set('subject', chosen);
+      const chosen = s || (role === 'parent' ? String(location.search.subject || subject) : '');
+      if (chosen && learner?.subjects.includes(chosen)) params.set('subject', chosen);
       if (role === 'student' && next === 'practice' && assignmentId) params.set('assignment', assignmentId);
       navigateTo(pathForView(role, next) + (params.size ? `?${params}` : ''));
     }
@@ -725,7 +725,7 @@ export function Portal() {
             </Link>
           ) : !parent && !operator ? (
             <>
-            {wallet.data && <StudentCoinIndicator wallet={wallet.data} updatedAt={wallet.dataUpdatedAt} />}
+            {wallet.data && <StudentRewards wallet={wallet.data} updatedAt={wallet.dataUpdatedAt} />}
             <CommunityNotificationButton
               actorRef={data.user.id}
               open={() => navigateTo('/student/community?section=feed')}
@@ -812,8 +812,9 @@ export function Portal() {
           )}
           {view === 'profile' ? (
             <AccountProfile
-              key={data.user.id}
+              key={`${data.user.id}:${location.search.section ?? ''}`}
               data={data}
+              startWithAvatarEditor={role === 'student' && location.search.section === 'avatar'}
               navigate={navigateTo}
               refresh={refresh}
               notify={notify}
@@ -860,7 +861,8 @@ export function Portal() {
                 choose={chooseLearner}
               />
             ) : (
-              <StudentHome data={data} child={child} go={go} />
+              <StudentHome data={data} child={child} go={go}
+                editAvatar={() => navigateTo('/student/profile?section=avatar')} />
             )
           ) : view === 'subjects' && !parent ? (
             <Subjects {...props} />
@@ -881,6 +883,7 @@ export function Portal() {
             <Practice
               key={location.search.assignment || 'practice'}
               {...props}
+              requestedSubject={typeof location.search.subject === 'string' ? location.search.subject : undefined}
               assignmentId={typeof location.search.assignment === 'string' ? location.search.assignment : undefined}
             />
           ) : view === 'flashcards' && !parent ? (

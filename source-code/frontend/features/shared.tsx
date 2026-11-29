@@ -67,22 +67,27 @@ export function Picker({
   value,
   onChange,
   options,
+  disabled,
+  placeholder,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
+  disabled?: boolean;
+  placeholder?: string;
 }) {
   return (
     <div className="picker">
       <label>{label}</label>
       <Select
-        value={value}
+        value={options.length ? value : null}
+        disabled={disabled}
         onValueChange={(v) => v !== null && onChange(String(v))}
         items={Object.fromEntries(options.map((o) => [o.value, o.label]))}
       >
         <SelectTrigger aria-label={label}>
-          <SelectValue />
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (

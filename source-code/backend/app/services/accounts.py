@@ -191,6 +191,9 @@ def update_student(db: Session, principal: Principal, payload: UpdateStudentRequ
 
     student.display_name = payload.name
     profile.parent_id = parent.id
+    previous_past_paper_access = profile.past_paper_chat_enabled
+    if payload.pastPaperChatEnabled is not None:
+        profile.past_paper_chat_enabled = payload.pastPaperChatEnabled
     StudentRepository(db).replace_enrolment(student.id, progression, subject_ids, preserve_progression=course_only)
     db.add(AuditEvent(
         actor_id=principal.user.id,
@@ -201,6 +204,8 @@ def update_student(db: Session, principal: Principal, payload: UpdateStudentRequ
             "parentId": str(parent.id),
             "courseId": profile.course_id,
             "previousCourseId": previous_course,
+            "pastPaperChatEnabled": profile.past_paper_chat_enabled,
+            "previousPastPaperChatEnabled": previous_past_paper_access,
             "progression": payload.progression,
             "subjects": sorted(subject_ids),
         },

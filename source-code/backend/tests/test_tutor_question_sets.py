@@ -238,7 +238,8 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
     item, = catalog.json()
     assert item['topicRefs'] == [topic.public_ref]
     assert item['marks'] == 2
-    assert set(item) == {'releaseId', 'paperId', 'paperTitle', 'questionLabel', 'marks', 'topicRefs'}
+    assert set(item) == {'releaseId', 'paperId', 'paperTitle', 'questionLabel', 'marks', 'topicRefs', 'attemptCount', 'averageStars'}
+    assert item['attemptCount'] == 0 and item['averageStars'] is None
 
     route = f'/api/v1/tutoring/sessions/{ref}/guided-practice'
     payload = {'releaseId': item['releaseId'], 'requestKey': uuid.uuid4().hex}
@@ -267,10 +268,35 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
     method = send('Explain the method', guided_ref=guided_ref)
     assert 'Look carefully' in method['content']
     assert method['practiceSet']['answer'] is None
-    answer = send('My answer: The hint shows there is one spot.', guided_ref=guided_ref)['practiceSet']
+    def temporary_failure(*args):
+        raise DomainError('provider_timeout', 'Feedback unavailable.', 503)
+    monkeypatch.setattr('app.services.tutor_agent._invoke', temporary_failure)
+    pending = send('My answer: The hint shows there is one spot.', guided_ref=guided_ref)['practiceSet']
+    assert pending['itemStatus'] == 'feedback_unavailable'
+    assert pending['reward'] == {'stars': None, 'xp': 10}
+    resumed = client.get(f'/api/v1/tutoring/sessions/{ref}/question-set').json()
+    assert resumed['reward'] == pending['reward']
+    stats, = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry').json()
+    assert stats['attemptCount'] == 1 and stats['averageStars'] is None
+
+    monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
+    answer = send('Retry feedback', guided_ref=guided_ref)['practiceSet']
     assert answer['feedback']['score'] == 2
     assert answer['answer'] == 'The hint shows there is one spot.'
+    assert answer['reward'] == {'stars': 5.0, 'xp': 100}
     assert send('Next question')['practiceSet']['status'] == 'completed'
+    starts_second = client.post(route, headers=headers, json={**payload,'requestKey': uuid.uuid4().hex})
+    assert starts_second.status_code == 201, starts_second.text
+    retry_ref = starts_second.json()['setRef']
+    request_key = uuid.uuid4().hex
+    repeated = send('My answer: One spot.', key=request_key, guided_ref=retry_ref)
+    assert send('My answer: One spot.', key=request_key, guided_ref=retry_ref) == repeated
+    assert send('Next question')['practiceSet']['status'] == 'completed'
+    stats, = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry').json()
+    assert stats['attemptCount'] == 2 and stats['averageStars'] == 5
+    from app.services.guided_rewards import totals
+    assert totals(db, [child.id])[child.id] == 200
+    assert client.get('/api/v1/student/ai-coins').json()['xp'] == 200
     assert client.post(route, headers=headers, json={
         'releaseId': str(uuid.uuid4()), 'requestKey': uuid.uuid4().hex,
     }).status_code == 409
@@ -337,6 +363,7 @@ def test_guided_working_is_private_and_used_for_feedback(auth_client, monkeypatc
     result = response.json()['practiceSet']
     assert result['working'] == {'name': 'my-working.png'}, response.text
     assert result['answer'] == '' and result['feedback']['score'] is None
+    assert result['reward'] == {'xp': 10, 'stars': None}
     assert result['feedback']['correctPoints'] == ['Shows working.']
     assert calls == ['guided-working-feedback']
     assert client.post(path + '/answer-with-working', headers=headers, json=payload).json() == response.json()

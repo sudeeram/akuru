@@ -137,7 +137,7 @@ test('password lifecycle UI uses opaque references and one-time disclosure', () 
   assert.match(admin, /requestKey/);
   assert.match(admin, /shown only once/);
   assert.match(admin, /Copy password/);
-  assert.match(admin, /publicRef:\s*item\.accountRef/);
+  assert.match(admin, /publicRef:\s*editedStudent\.accountRef/);
   assert.doesNotMatch(
     admin,
     /password.*localStorage|password.*sessionStorage/s,
@@ -398,11 +398,10 @@ test('student assessment UI uses immutable FastAPI assessment sessions', () => {
 });
 
 test('student submissions request traceable AKURU assessment feedback', () => {
-  assert.match(student, /assessments\/\$\{practice\.id\}\/evaluate/);
   assert.match(student, /assessments\/\$\{exam\.id\}\/evaluate/);
-  assert.match(student, /feedback\?\.markingDecisions/);
-  assert.match(student, /feedback\?\.teachingExplanation/);
-  assert.match(student, /feedback\?\.status === 'published'/);
+  assert.match(student, /chosen.markingDecisions/);
+  const guidedFeedback = readFileSync(new URL('../features/tutor-question-set-card.tsx', import.meta.url), 'utf8');
+  assert.match(guidedFeedback, /f.improvedAnswer/);
   assert.match(api, /type AssessmentResult/);
   assert.match(api, /studentEvidence: string/);
 });
@@ -419,7 +418,6 @@ test('progress uses backend-calculated explainable topic mastery', () => {
   );
   assert.match(student, /evidenceCount/);
   assert.match(student, /topic\.trend/);
-  assert.match(student, /questions\/\$\{q\.id\}\/hint/);
 });
 
 test('frontend presents source-linked improvement recommendations for review', () => {
@@ -452,7 +450,8 @@ test('handwritten working uses the private authenticated assessment endpoint', (
   assert.match(api, /questions\/\$\{questionId\}\/working/);
   assert.match(api, /'X-Filename': file\.name/);
   assert.match(api, /'X-CSRF-Token'/);
-  assert.match(student, /uploadWorking\(f, practice\.id, q\.id\)/);
+  const guided = readFileSync(new URL('../features/guided-practice.tsx', import.meta.url), 'utf8');
+  assert.match(guided, /submitGuidedWorking\(session.sessionRef, value.setRef/);
   assert.match(student, /uploadWorking\(f, exam\.id, q\.id\)/);
   assert.doesNotMatch(api, /readAsDataURL/);
   assert.doesNotMatch(student, /'\/api\/files\/' \+ chosen\.fileId/);
@@ -869,16 +868,14 @@ test('curated flashcards are source grounded and offer mastery-based Student stu
   assert.doesNotMatch(flashcards, /source\.sourceUrl/);
 });
 
-test('assignment shortcuts select an owned assignment in independent practice', () => {
+test('legacy assignment shortcuts open Guided Tutor with an unavailable-assignment message', () => {
   const source = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
-  const home = source('../features/portal-home.tsx');
   const portal = source('../app/page.tsx');
   const practice = source('../features/student.tsx');
-  assert.match(home, /go\('practice', next.subject, next.id\)/);
   assert.match(practice, /p.go\('practice', a.subject, a.id\)/);
   assert.match(portal, /params.set\('assignment', assignmentId\)/);
   assert.match(portal, /key=\{location.search.assignment \|\| 'practice'\}/);
-  assert.match(practice, /useState\(\(\) => !p.assignmentId/);
-  assert.match(practice, /item.id === p.assignmentId && item.studentId === p.child.id/);
-  assert.match(practice, /p.assignedQuestionId \? undefined : qs\[0\]/);
+  assert.match(practice, /This assignment link is unavailable/);
+  assert.match(practice, /<GuidedPractice key=\{p.child.id\} requestedSubject=\{p.requestedSubject\}/);
+  assert.doesNotMatch(practice, /function IndependentPractice/);
 });

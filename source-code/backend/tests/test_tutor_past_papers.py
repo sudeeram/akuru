@@ -40,7 +40,7 @@ def _ready(auth_client, monkeypatch):
     parent = User(username='parent-'+token, display_name='Test Parent', role='parent', password_hash=admin.password_hash, must_change_password=False)
     child = User(username='student-'+token, display_name='Practice Student', role='student', password_hash=admin.password_hash, must_change_password=False)
     db.add_all([parent,child]); db.flush()
-    db.add(StudentProfile(student_id=child.id,parent_id=parent.id));db.flush()
+    db.add(StudentProfile(student_id=child.id,parent_id=parent.id,past_paper_chat_enabled=True));db.flush()
     db.add_all([StudentSubject(student_id=child.id,subject_id='chemistry'), StudentProgression(student_id=child.id,course_id='igcse',grade=10,term=1,is_current=True)])
     db.add(TextbookTopicContentVersion(topic_id=topic.id, version_number=1, status='published', source_manifest=[],extraction_manifest={},published_by=admin.id))
     version = (db.scalar(select(func.max(CurriculumPlan.version_number)).where(CurriculumPlan.subject_id=='chemistry')) or 0)+1
@@ -48,7 +48,7 @@ def _ready(auth_client, monkeypatch):
     plan = CurriculumPlan(course_id='igcse',subject_id='chemistry',textbook_id=topic.textbook_id, version_number=version,status='published',created_by=admin.id,published_by=admin.id)
     db.add(plan);db.flush();db.add(CurriculumPlanTopic(plan_id=plan.id,topic_id=topic.id,grade=10,term=1)); db.commit()
     settings=Settings(database_password='test',_env_file=None,tutor_text_enabled=True,tutor_tools_enabled=True,
-        tutor_release_gates_required=False,tutor_past_paper_chat_enabled=True,tutor_past_paper_chat_student_ids=[child.id])
+        tutor_release_gates_required=False,tutor_past_paper_chat_enabled=True)
     app.dependency_overrides[get_settings]=lambda:settings
     monkeypatch.setattr('app.config.get_settings',lambda:settings)
     return client,headers,db,root,child,topic,paper,scheme,settings
@@ -142,7 +142,8 @@ def test_chat_select_hint_reveal_next_and_private_sources_without_model_calls(au
     assert send('Create a mock exam')['pastPaper'] is None
     assert 'not available' in send('Create a mock exam')['content']
     # Account gating applies to direct assessment endpoints too.
-    settings.tutor_past_paper_chat_student_ids=[]
+    db.get(StudentProfile, child.id).past_paper_chat_enabled = False
+    db.commit()
     assert client.get(f'/api/v1/assessments/{aid}/assets/{paper[5].id}').status_code==403
     assert client.get(f'/api/v1/tutoring/sessions/{ref}/past-paper').status_code==403
 
@@ -211,8 +212,7 @@ def test_sibling_student_cannot_read_another_students_practice(auth_client,monke
     sh,ref=_login_student(client,child,topic)
     first=client.post(f'/api/v1/tutoring/sessions/{ref}/agent-turns',headers=sh,json={'message':'Ask me a chemistry paper question','requestKey':uuid.uuid4().hex}).json()['pastPaper']
     sibling=User(username='sibling-'+uuid.uuid4().hex,display_name='Sibling',role='student',password_hash=child.password_hash,must_change_password=False)
-    db.add(sibling);db.flush();db.add(StudentProfile(student_id=sibling.id,parent_id=db.get(StudentProfile,child.id).parent_id));db.commit()
-    settings.tutor_past_paper_chat_student_ids.append(sibling.id)
+    db.add(sibling);db.flush();db.add(StudentProfile(student_id=sibling.id,parent_id=db.get(StudentProfile,child.id).parent_id,past_paper_chat_enabled=True));db.commit()
     assert client.post('/api/v1/auth/login',json={'username':sibling.username,'password':'correct horse battery staple'}).status_code==200
     assert client.get(f'/api/v1/tutoring/sessions/{ref}/past-paper').status_code==404
     assert client.get(f'/api/v1/assessments/{first["practice"]["assessmentId"]}/assets/{paper[5].id}').status_code==404

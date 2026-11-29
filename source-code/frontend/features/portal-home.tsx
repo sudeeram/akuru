@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import type { State, Student } from '@/api';
 import { Button } from '@/components/ui/button';
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { ProfileBanner } from './account-profile';
 import {
   ActivityTimeline,
   AssignmentList,
@@ -37,7 +39,7 @@ function LearningOverview({
 }: HomeProps & { parent: boolean }) {
   const summary = learnerSummary(data.attempts, data.assignments, child.id);
   return (
-    <div className="ak-dashboard-columns">
+    <div className={parent ? "ak-dashboard-columns" : undefined}>
       <div className="ak-stack">
         <DashboardCard
           title={parent ? 'Subject performance' : 'My subjects'}
@@ -80,19 +82,11 @@ function LearningOverview({
           />
         </DashboardCard>
       </div>
-      <div className="ak-stack">
+      {parent && <div className="ak-stack">
         <DashboardCard
           title="Up next"
           description="Open assignments, earliest due first"
-          action={
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => go(parent ? 'assignments' : 'plan')}
-            >
-              View all
-            </Button>
-          }
+          action={<Button variant="ghost" size="sm" onClick={() => go('assignments')}>View all <ArrowRight size={14} /></Button>}
         >
           <AssignmentList
             items={summary.assignments.slice(0, 4).map((item) => ({
@@ -101,49 +95,23 @@ function LearningOverview({
               due: `Due ${item.due}`,
               status: 'Assigned',
             }))}
-            onOpen={(item) => {
-              if (parent) {
-                go('assignments');
-                return;
-              }
-              const assignment = summary.assignments.find(
-                (entry) => entry.id === item.id,
-              );
-              if (assignment) {
-                go('practice', assignment.subject, assignment.id);
-              }
-            }}
+            onOpen={() => go('assignments')}
           />
         </DashboardCard>
-        {parent ? (
-          <>
-            <DashboardCard title="A little attention goes a long way">
-              <p>
-                {summary.pending.length
-                  ? `${summary.pending.length} ${summary.pending.length === 1 ? 'answer is' : 'answers are'} ready for your feedback.`
-                  : 'There are no answers awaiting your review for this learner.'}
-              </p>
-              <Button variant="outline" onClick={() => go('reviews')}>
-                Assessment reviews <ArrowRight size={16} />
-              </Button>
-            </DashboardCard>
-            <Button variant="outline" onClick={() => go('library')}>
-              <Library size={17} /> Open learning library
-            </Button>
-          </>
-        ) : (
-          <DashboardCard title="A good learning habit">
-            <span className="ak-icon ak-tone-green">
-              <BookOpen size={20} />
-            </span>
-            <h3 style={{ marginTop: 14 }}>Explain it out loud.</h3>
-            <p>
-              If you can teach an idea to someone else, you’re starting to make
-              it your own.
-            </p>
-          </DashboardCard>
-        )}
-      </div>
+        <DashboardCard title="A little attention goes a long way">
+          <p>
+            {summary.pending.length
+              ? `${summary.pending.length} ${summary.pending.length === 1 ? 'answer is' : 'answers are'} ready for your feedback.`
+              : 'There are no answers awaiting your review for this learner.'}
+          </p>
+          <Button variant="outline" onClick={() => go('reviews')}>
+            Assessment reviews <ArrowRight size={16} />
+          </Button>
+        </DashboardCard>
+        <Button variant="outline" onClick={() => go('library')}>
+          <Library size={17} /> Open learning library
+        </Button>
+      </div>}
     </div>
   );
 }
@@ -222,15 +190,14 @@ export function ParentHome({
     </div>
   );
 }
-export function StudentHome({ data, child, go }: HomeProps) {
+export function StudentHome({ data, child, go, editAvatar }: HomeProps & { editAvatar: () => void }) {
   const summary = learnerSummary(data.attempts, data.assignments, child.id);
-  const next = summary.assignments[0];
-  const start = () => {
-    if (next) {
-      go('practice', next.subject, next.id);
-    } else if (child.subjects.length) go('practice', child.subjects[0]);
-    else go('subjects');
-  };
+  const activity = data.todayActivity;
+  const dateLabel = (value: string) => new Intl.DateTimeFormat(undefined, {
+    month: 'short', day: 'numeric', timeZone: 'UTC',
+  }).format(new Date(value));
+  const practicedSubjects = Object.entries(activity?.subjectAttempts ?? {})
+    .sort(([first], [second]) => subjectName(data, first).localeCompare(subjectName(data, second)));
   return (
     <div className="ak-live-home">
       <PageHeader
@@ -243,38 +210,40 @@ export function StudentHome({ data, child, go }: HomeProps) {
           </Button>
         }
       />
-      <div className="ak-next-step">
-        <div>
-          <span className="ak-eyebrow">
-            {next ? 'YOUR NEXT ASSIGNMENT' : 'TODAY’S FOCUS'}
-          </span>
-          <h2>{next?.title ?? 'Small steps. Bigger understanding.'}</h2>
-          <p>
-            {next
-              ? `${subjectName(data, next.subject)} · Due ${next.due}`
-              : 'Start with a question and see where your curiosity takes you.'}
-          </p>
-          <Button onClick={start}>
-            {next ? 'Open assignment' : 'Let’s practise'}{' '}
-            <ArrowRight size={16} />
-          </Button>
-        </div>
-        <div className="bot-sticker bot-checklist" aria-hidden="true" />
-      </div>
+      <ProfileBanner data={data} showBot onEditAvatar={editAvatar} />
       <div className="ak-metrics">
-        <MetricCard
-          label="Questions this week"
-          value={summary.weekly.length}
-          detail="Attempts since Monday"
-          icon={ClipboardCheck}
-        />
-        <MetricCard
-          label="Subjects explored"
-          value={new Set(summary.weekly.map((item) => item.subject)).size}
-          detail="Practised this week"
-          icon={BookOpen}
-          tone="violet"
-        />
+        <MetricCard label="Experience points" icon={ClipboardCheck} tone="violet"
+          value={activity ? `${activity.totalXp.toLocaleString()} XP` : '—'}
+          detail="Daily XP · Last 7 days">
+          {activity ? <>
+            <div className="student-today-xp-chart">
+              <ResponsiveContainer width="100%" height={96}>
+                <LineChart data={activity.dailyXp} margin={{ top: 8, right: 14, bottom: 0, left: 14 }}
+                  aria-label="Experience points earned each day over the last seven days">
+                  <XAxis dataKey="date" tickFormatter={dateLabel} tickLine={false} axisLine={false}
+                    interval="preserveStartEnd" fontSize={10} />
+                  <Tooltip labelFormatter={(label) => dateLabel(String(label))} />
+                  <Line dataKey="xp" name="XP" stroke="#7045b6" strokeWidth={2}
+                    dot={{ r: 2 }} isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+            <ul className="sr-only" aria-label="Daily XP totals">
+              {activity.dailyXp.map(({ date, xp }) => <li key={date}>{dateLabel(date)}: {xp} XP</li>)}
+            </ul>
+          </> : <p>XP history is unavailable.</p>}
+        </MetricCard>
+        <MetricCard label="Subjects explored last 7 days" icon={BookOpen} tone="blue"
+          value={activity ? practicedSubjects.length : '—'} detail="Guided Tutor practice">
+          {!activity ? <p>Practice history is unavailable.</p> : practicedSubjects.length ? (
+            <ul className="student-today-subject-attempts">
+              {practicedSubjects.map(([id, count]) => (
+                <li key={id}><b>{subjectName(data, id)}</b>
+                  <span>{count} {count === 1 ? 'attempt' : 'attempts'}</span></li>
+              ))}
+            </ul>
+          ) : <p>No Guided Tutor practice recorded in this period.</p>}
+        </MetricCard>
         <MetricCard
           label="Assignments open"
           value={summary.assignments.length}

@@ -72,21 +72,24 @@ export function MetricCard({
   detail,
   icon: Icon,
   tone = 'blue',
+  children,
 }: {
   label: string;
   value: ReactNode;
   detail: string;
   icon: LucideIcon;
   tone?: string;
+  children?: ReactNode;
 }) {
+  const icon = <div className={`ak-icon ak-tone-${tone}`}><Icon size={21} /></div>;
   return (
     <article className="ak-metric" data-accent={tone}>
-      <div className={`ak-icon ak-tone-${tone}`}>
-        <Icon size={21} />
-      </div>
-      <span>{label}</span>
+      {children ? (
+        <div className={`ak-metric-heading ak-tone-${tone}`}>{icon}<span>{label}</span></div>
+      ) : <>{icon}<span>{label}</span></>}
       <strong>{value}</strong>
       <small>{detail}</small>
+      {children}
     </article>
   );
 }

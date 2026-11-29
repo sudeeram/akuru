@@ -52,6 +52,7 @@ The saved rubric must contain the source criteria and instructions, not merely a
 - For drawing/plotting answers, distinguish private official/model-answer evidence from Student-facing question visuals. Missing model answers or unsupported geometric assessment must remain explicit.
 - If the current scoring schema cannot express a rule faithfully, retain the exact instructions in the supported review fields and keep the part manual-only. Do not claim the prose is an executable scoring rule.
 - When the paper, scheme prose, mark column or report disagree, record each source location and the unresolved conflict. Preserve the original sources and the paper's recorded allocation pending adjudication. Never silently rewrite the scheme using general subject knowledge or a report example.
+- Standing owner decision (2026-11-17): when the correctly paired official marking scheme and examiner report disagree, the marking scheme governs the answer, marks, alternatives and scoring rules. Retain the report discrepancy and cite both source locations; record the scheme-first resolution rather than treating the report as an override. Withhold contradictory report guidance from students. This does not settle internal contradictions within the scheme, an incorrect source pairing, missing evidence, or unsupported executable scoring rules; those remain separate review issues.
 
 ## Step 4 — Compare the examiner report at subpart scope
 

@@ -40,6 +40,7 @@ class StudentResponse(BaseModel):
     accountRef: str
     lastLoginAt: str | None = None
     tutorRelease: StudentTutorReleaseResponse | None = None
+    pastPaperChatEnabled: bool | None = None
 
 
 class AccountSummaryResponse(BaseModel):
@@ -77,6 +78,17 @@ class PortalCatalogResponse(BaseModel):
     progressionPairs: list[ProgressionPairResponse]
 
 
+class DailyXpResponse(BaseModel):
+    date: str
+    xp: int
+
+
+class StudentTodayActivityResponse(BaseModel):
+    totalXp: int
+    dailyXp: list[DailyXpResponse]
+    subjectAttempts: dict[str, int]
+
+
 class PortalStateResponse(BaseModel):
     user: UserResponse
     catalog: PortalCatalogResponse
@@ -86,6 +98,7 @@ class PortalStateResponse(BaseModel):
     drafts: dict[str, Any] = Field(default_factory=dict)
     questions: list[dict[str, Any]] = Field(default_factory=list)
     attempts: list[dict[str, Any]] = Field(default_factory=list)
+    todayActivity: StudentTodayActivityResponse | None = None
     assignments: list[dict[str, Any]] = Field(default_factory=list)
     documents: list[dict[str, Any]] = Field(default_factory=list)
     exams: list[dict[str, Any]] = Field(default_factory=list)

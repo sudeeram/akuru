@@ -94,6 +94,10 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
         <Button type="submit" disabled={busy || value.processing || !!workingError ||
           (allowWorkingUpload && q.responseType === 'drawing' ? !working : !draft.trim() && !working)}>Submit for feedback</Button>
       </form>}
+      {value.reward && <p aria-live="polite">
+        <strong>+{value.reward.xp} XP</strong>
+        {value.reward.stars != null && <> · <span aria-hidden="true">★</span> {value.reward.stars} / 5 stars</>}
+      </p>}
       {f && <div className="stack" aria-live="polite">
         <h4>{f.score === null ? 'Guidance without a score' : `Indicative AI score: ${f.score}/${f.maximum}`}</h4>
         <p>Learning feedback, not a certified exam result.</p>
@@ -125,11 +129,14 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
         <Button disabled={busy} variant="outline" onClick={() => void send('Skip question')}>Skip</Button>
       </>}
       {['feedback', 'revealed', 'skipped'].includes(value.itemStatus) && <Button disabled={busy} onClick={() => { setDraft(''); void send('Next question'); }}>
-        {nextLabel ?? (value.position >= value.availableCount ? 'Complete set' : 'Next question')}
+        {nextLabel ?? (value.position >= value.availableCount ? (value.guidedPractice ? 'Complete practice' : 'Complete set') : 'Next question')}
       </Button>}
       <Button disabled={busy} variant="outline" onClick={() => {
-        if (window.confirm('Stop this set? Your saved answers and feedback will remain in your history.')) void send('Stop practice');
-      }}>{value.guidedPractice ? 'Stop practice' : 'Stop set'}</Button>
+        const message = value.guidedPractice
+          ? 'Exit practice early? Your submitted answers and feedback will stay in Tutor room. Any answer you’re still typing will be discarded.'
+          : 'Stop this set? Your saved answers and feedback will remain in your history.';
+        if (window.confirm(message)) void send('Stop practice');
+      }}>{value.guidedPractice ? 'Exit practice early' : 'Stop set'}</Button>
     </div>}
     {value.status !== 'active' && <div><p>
       Indicative total for unassisted scored answers: {value.summary.indicativeMarks || 0}/{value.summary.maximumMarks || 0}.

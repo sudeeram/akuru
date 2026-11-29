@@ -1025,6 +1025,20 @@ def test_admin_creates_parent_and_student_with_scoped_state(auth_client) -> None
     ]
     assert set(student_state["subjects"]) == {"maths", "physics"}
 
+    assert student_state["pastPaperChatEnabled"] is False
+    update = {
+        "id": student["id"], "name": student_state["name"], "parentId": parent["id"],
+        "grade": "Grade 10", "term": "Term2", "progression": ["Grade 10|Term1", "Grade 10|Term2"],
+        "subjects": ["maths", "physics"],
+    }
+    for enabled in (True, False):
+        response = client.post("/api/v1/admin/students", headers=headers,
+            json={**update, "pastPaperChatEnabled": enabled})
+        assert response.status_code == 200, response.json()
+        assert response.json()["pastPaperChatEnabled"] is enabled
+        rows = client.get("/api/v1/state").json()["students"]
+        assert next(row for row in rows if row["id"] == student["id"])["pastPaperChatEnabled"] is enabled
+
     session: Session = next(app.dependency_overrides[get_db]())
     assert session.get(StudentProfile, uuid.UUID(student["id"])).parent_id == uuid.UUID(parent["id"])
     assert len(session.query(StudentProgression).filter_by(student_id=uuid.UUID(student["id"])).all()) == 2
@@ -1869,6 +1883,7 @@ def test_coin_wallet_and_operator_visibility(auth_client):
     login(learner.username)
     wallet = client.get("/api/v1/student/ai-coins").json()
     assert wallet["balance"] == 119
+    assert wallet["xp"] == 0
     assert wallet["features"]["tutor_text"] is True
     assert wallet["textTokens"] == 1490
     assert "amount" not in wallet

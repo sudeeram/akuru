@@ -2343,6 +2343,11 @@
             },
             "title": "Subjects",
             "type": "array"
+          },
+          "xp": {
+            "default": 0,
+            "title": "Xp",
+            "type": "integer"
           }
         },
         "required": [
@@ -2521,6 +2526,11 @@
             },
             "title": "Visiblesubjectids",
             "type": "array"
+          },
+          "xp": {
+            "default": 0,
+            "title": "Xp",
+            "type": "integer"
           }
         },
         "required": [
@@ -3585,6 +3595,24 @@
           "periods"
         ],
         "title": "CurriculumPlanResponse",
+        "type": "object"
+      },
+      "DailyXpResponse": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "xp": {
+            "title": "Xp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "xp"
+        ],
+        "title": "DailyXpResponse",
         "type": "object"
       },
       "DeterministicMediaCreate": {
@@ -6602,8 +6630,49 @@
         "title": "GroupSaveRequest",
         "type": "object"
       },
+      "GuidedAttemptReward": {
+        "properties": {
+          "stars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stars"
+          },
+          "xp": {
+            "title": "Xp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stars",
+          "xp"
+        ],
+        "title": "GuidedAttemptReward",
+        "type": "object"
+      },
       "GuidedPracticeCatalogItem": {
         "properties": {
+          "attemptCount": {
+            "default": 0,
+            "title": "Attemptcount",
+            "type": "integer"
+          },
+          "averageStars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Averagestars"
+          },
           "marks": {
             "title": "Marks",
             "type": "integer"
@@ -9382,6 +9451,16 @@
             },
             "title": "Subjects",
             "type": "array"
+          },
+          "todayActivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudentTodayActivityResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "user": {
             "$ref": "#/components/schemas/UserResponse"
@@ -12794,6 +12873,17 @@
             "title": "Parentid",
             "type": "string"
           },
+          "pastPaperChatEnabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pastpaperchatenabled"
+          },
           "progression": {
             "items": {
               "$ref": "#/components/schemas/ProgressionResponse"
@@ -13217,6 +13307,35 @@
           "contentUrl"
         ],
         "title": "StudentTextbookVisual",
+        "type": "object"
+      },
+      "StudentTodayActivityResponse": {
+        "properties": {
+          "dailyXp": {
+            "items": {
+              "$ref": "#/components/schemas/DailyXpResponse"
+            },
+            "title": "Dailyxp",
+            "type": "array"
+          },
+          "subjectAttempts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Subjectattempts",
+            "type": "object"
+          },
+          "totalXp": {
+            "title": "Totalxp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "totalXp",
+          "dailyXp",
+          "subjectAttempts"
+        ],
+        "title": "StudentTodayActivityResponse",
         "type": "object"
       },
       "StudentTutorReleaseResponse": {
@@ -16137,6 +16256,16 @@
             "title": "Requestedcount",
             "type": "integer"
           },
+          "reward": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuidedAttemptReward"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "setRef": {
             "title": "Setref",
             "type": "string"
@@ -17273,6 +17402,17 @@
             "format": "uuid",
             "title": "Parentid",
             "type": "string"
+          },
+          "pastPaperChatEnabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pastpaperchatenabled"
           },
           "progression": {
             "items": {

@@ -293,6 +293,70 @@ Recommended next order: **June 2025 standard 1B**, then **2B**, then **1BR**. La
 - [ ] Apply the established above-75% guarded AI approval policy and release eligible independent content for formative practice. Do not repeat completed source reviews merely to generate scoring certificates, and do not fabricate evidence or override withdrawals.
 - [ ] Record per-paper Student availability and any genuine image/source exceptions requiring manual input. No paid backend source evaluations or formal-exam publication are implicit in this handoff; agree any paid budget separately.
 
+## June 2025 standard 2B — final formative review (19 November 2026)
+
+Owner selected standard **2B** next, ahead of the proposed 1B order. See the [source review and acceptance record](../../../../guidelines/pastpapers/igcse/reviews/2026-11-19-june-2025-biology-2b-formative-review.md).
+
+- [x] Compare exact bound paper/scheme/report sources, verify three PDF checksums and eleven original crop checksums; preserve the completed 2BR pilot.
+- [x] Review and assign visuals to relevant subparts; clean the Q1 photograph, preserve labels/axes/units/blank table cell and remove flattened visual debris.
+- [x] Complete all 30 current curriculum findings and source comparisons; retain original source histories, topic ownership and 70-mark inventory.
+- [x] Record scheme-precedence decisions for Q3(b)(ii), Q5(c), and the two-mark Q6(b)(i) allocation; carry additional guidance into the Tutor-facing rubric.
+- [x] Represent calculation full/partial bands, any-N caps, double-helix combined credit and the protein-synthesis subgroup cap; pass 16 allocation checks with no paid calls.
+- [x] Guarded AI approval: 30/30 subparts; 29/30 current enabled Tutor releases. Five of six aggregate questions are AI-approved.
+- [x] Fix the significant-figures/diagram false positive locally; pass 15 regression/structured-marking tests and saved-visual checks for all six questions.
+- [ ] After deployment is authorised, deploy the local visual-reference fix and rerun guarded approval/release for Q3; confirm 30/30 releases and all four workflow stages complete. Production currently blocks Q3(b)(i) and consequently shows only 24/30 at aggregate workflow steps 3/4. No further manual image review or paid assessment is required for this specific false positive.
+- [x] Respect the no-deployment instruction; no formal-exam publication or changes to Biology 2BR. The separate Tutor-practice wording improvement also remains local.
+
+## All supplied Biology 2B / 2BR papers — 19 November 2026
+
+Owner expanded the batch to **every supplied Paper 2 set**: 22 papers, 141 questions and 692 subparts. See the [per-paper review summary and production links](../../../../guidelines/pastpapers/igcse/reviews/2026-11-19-biology-paper2-batch-review.md).
+
+- [x] Inventory all supplied 2B/2BR sources and verify their source identities; preserve the accepted June 2025 2BR pilot and the completed June 2025 2B source work.
+- [x] Prepare the other 20 papers through authenticated Admin APIs with optimistic revisions, native table/text comparison, targeted original-page exception checks, exact evidence associations and current publication-bound Biology curriculum findings.
+- [x] Recover omitted scheme rows, retain official additional guidance in the Tutor-facing rubric, separate wrongly labelled rows, record allocation discrepancies and clarify the erroneous codon relationship in the January 2020 2BR report without altering the original PDFs.
+- [x] Inspect the crop contact sheets and prepare four complete replacement candidates for clipped life-cycle, biomass, coppicing and experimental-treatment diagrams. Keep candidate approval separate from text confidence.
+- [x] Improve local extraction for older skill-coded mark columns, inline MC answers and font-proven superscripts/subscripts. Pass 57 focused extraction/visual/marking regressions; keep these code changes local under the no-deployment instruction.
+- [x] Verify final authenticated API readbacks: all 22 papers retain 70 marks, all 692 subparts have current source findings, 685 estimates exceed 75%, 498 subparts are AI-approved and three remain human-approved. Preserve the existing 60 current Tutor releases; no new releases were enabled. Record per-paper eligibility and remaining blockers in the summary.
+- [ ] Complete Admin review of pending visual candidates/associations, missing approved drawing answers and the explicit low-confidence/source-identity exceptions listed in the report. This batch is targeted source preparation, not exhaustive human certification of every newly prepared answer.
+- [ ] Resolve January 2020 2BR Q3(a)'s uncertain curriculum passage and November 2021 2B's imported Q1 `h(i)`/standalone `i` label before treating those identities/mappings as final.
+- [ ] After the owner reviews, release eligible new content for Tutor practice. No new Student release, formal-exam publication, paid model call, code deployment, commit or push is part of this preparation batch. Existing June 2025 releases are preserved.
+
+Paper 1 sets remain outside this expanded Paper 2 batch. Historical counts above describe their dated deliveries and should not be read as the current Paper 2 readiness inventory.
+
+## All supplied Paper 2 sets — Step 2 completion (19 November 2026)
+
+- [x] Process all 22 supplied Biology 2B/2BR papers sequentially, checking supplied diagrams/tables against original sources and approving complete crops and relevant subpart associations.
+- [x] With explicit owner approval, commit/push/deploy backend `e01fd6a` to correct numerical-precision and student-answer-drawing false positives. Pass 97 targeted backend regressions and production release acceptance, without a migration or frontend rebuild.
+- [x] Verify production Step 2 green for all 22 papers and all 141 questions; preserve the 692-subpart inventory, 70 marks per paper, wording/rubrics/mappings and existing Student releases. No new Student releases or paid model calls.
+- [x] Record [per-paper links, visual changes, deployment evidence and next-stage exceptions](../../../../guidelines/pastpapers/igcse/reviews/2026-11-19-biology-paper2-step2-visual-review.md).
+- [ ] Continue Step 3 paper by paper. No further owner review of supplied-image crops is needed first. Prepare separately labelled generated answer examples for January 2023 2B Q3(b)(ii), January 2021 2BR Q2(b)(ii) and November 2020 2B Q2(a)(ii); retain the source/wording/curriculum exceptions in the report. These are not missing question-image crops.
+
+The earlier dated preparation counts remain historical. This completion covers Step 2 only; final approval/reassessment and new Tutor release remain separate work.
+
+## Sequential Paper 2 Step 3 pass — started 19 November 2026
+
+- [x] June 2025 standard 2B: all 30 subparts and six questions pass final guarded approval; source/rubric/mapping/visual data and existing releases preserved.
+- [x] June 2025 regional 2BR: verify 31/31 complete; preserve prior human decisions and all existing releases.
+- [x] November 2024 standard 2B: repair eleven missing exact paper/scheme citation groups; verify 29/29 subparts and six questions AI-approved.
+- [x] June 2024 standard 2B: complete exact evidence links and verify 32/32 subparts and six questions AI-approved.
+- [x] Process all remaining supplied Paper 2 sets sequentially through the final source/curriculum and guarded-approval pass. Repair 212 exact paper/scheme block citations, source label/metadata problems and the documented rubric/curriculum/footer issues; preserve human decisions and existing releases. No paid calls or Step 4 releases are included.
+- [x] Verify 18/22 papers fully green at Step 3: 136 AI-approved questions, 684 AI-approved subparts and three preserved human-approved subparts; 687/692 subparts are Tutor-eligible. The five held parts remain unreviewed rather than receiving an unsupported confidence uplift.
+- [x] Final authenticated baseline verification passed for all 22 papers after corrections: preserve original extraction history, exact source versions/evidence, 70-mark totals, reviewed visuals, human decisions and existing releases. The 32-case allocation check passed. Review pass completed 19 November 2026; the explicitly held subparts below remain ongoing.
+- [x] Record the owner's 19 November 2026 clarifications for June 2024 2BR Q2(b)(ii) and Q3(b), update the derived rubrics and current final assessments, pass 11 allocation checks and guarded AI approval, and release both for Tutor practice. Verify 31/31 current releases and Steps 3/4 complete; original PDFs, sibling reviews and earlier release IDs unchanged. [Adjudication record](../../../../guidelines/pastpapers/igcse/reviews/2026-11-19-june-2024-biology-2br-owner-adjudication.md).
+- [x] Add a supported, explicitly AI-generated worked-example preparation/review path for January 2023 2B Q3(b)(ii)'s genetic cross, January 2021 2BR Q2(b)(ii)'s labelled potometer and November 2020 2B Q2(a)(ii)'s qualitative clotting-time curve. Keep the original question grids unchanged; do not invent official Pearson diagrams or measured values.
+- [ ] Harden prepared-source-analysis API validation/normalization so future clients cannot persist empty source-issue IDs. Existing affected records in this pass were repaired through append-only authenticated API records; no backend code deployment was included.
+- [x] Complete the separate Step 4 release decision on 19 November 2026: 627 new releases, 687 total current Tutor-practice subparts; five owner-held items excluded. The earlier Step 3 pass preserved the original 60 releases before this separately authorised Step 4 work.
+
+[Step 3 progress and exceptions](../../../../guidelines/pastpapers/igcse/reviews/2026-11-19-biology-paper2-step3-final-review.md).
+
+## Sequential Paper 2 Step 4 Tutor release — started 19 November 2026
+
+- [x] Prepare a revision-checked, authenticated per-subpart release pass with explicit exclusions for the five owner-held items, preservation of withdrawals, current source/coverage validation and read-back verification. No paid calls or formal-exam publication.
+- [x] Fix release of genuine unlettered whole questions without inventing subpart labels. Commit/push/deploy `36b0f97`, update OpenAPI, pass 56 Tutor/workflow/whole-question tests and contract freshness. Production backend-only deployment/backup/schema/HTTPS acceptance passed; unrelated local work excluded.
+- [x] Finish sequential release and authenticated verification on 19 November 2026: 627 new releases, 687 current Tutor-practice subparts, 18/22 papers fully released. Preserve the prior 60 release IDs, all source/review/approval data and formal-exam state. The five owner-held subparts remain excluded; their four papers are correctly partial. No paid model calls.
+
+[Step 4 release record](../../../../guidelines/pastpapers/igcse/reviews/2026-11-19-biology-paper2-step4-tutor-release.md). The five held subparts remain separate from this release pass.
+
 
 ## Final Paper 2 drawing examples — completed 19 November 2026
 

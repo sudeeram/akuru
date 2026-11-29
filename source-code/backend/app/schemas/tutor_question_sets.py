@@ -49,6 +49,11 @@ class FormativeFeedback(BaseModel):
     uncertainty: str = Field(max_length=1500)
 
 
+class GuidedAttemptReward(BaseModel):
+    stars: float | None
+    xp: int
+
+
 class TutorQuestionSetState(BaseModel):
     setRef: str
     status: Literal['active', 'completed', 'abandoned']
@@ -61,6 +66,7 @@ class TutorQuestionSetState(BaseModel):
     question: dict | None = None
     feedback: dict | None = None
     answer: str | None = None
+    reward: GuidedAttemptReward | None = None
     working: dict | None = None
     itemStatus: str
     assisted: bool
@@ -86,6 +92,8 @@ class GuidedPracticeCatalogItem(BaseModel):
     questionLabel: str
     marks: int
     topicRefs: list[str]
+    attemptCount: int = 0
+    averageStars: float | None = None
 
 
 class GuidedWorkingSubmission(BaseModel):

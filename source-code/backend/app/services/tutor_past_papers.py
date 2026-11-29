@@ -19,7 +19,7 @@ from app.config import Settings
 from app.errors import DomainError
 from app.models import (Assessment, AssessmentInteraction, AssessmentQuestion, AuditEvent,
     Document, DocumentAsset, DocumentPage, DocumentVersion, OfficialPaperReviewQuestion,
-    OfficialPaperReviewWorkspace, StudentSubject, TextbookTopic, TextbookTopicContentVersion,
+    OfficialPaperReviewWorkspace, StudentProfile, StudentSubject, TextbookTopic, TextbookTopicContentVersion,
     TutorPaperRelease, TutorPaperChatRequest, TutorPractice, Textbook)
 from app.schemas.official_paper_reviews import ReviewQuestionData
 from app.schemas.tutor_past_papers import PastPaperChatState
@@ -278,7 +278,8 @@ def require_subject_access(db, settings, principal, subject_id, topic_id=None):
         subject_id, 'tutor_text', topic_id=topic_id)
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TOOLS,
         subject_id, 'tutor_tools', topic_id=topic_id)
-    if not settings.tutor_past_paper_chat_enabled or principal.user.id not in settings.tutor_past_paper_chat_student_ids:
+    profile = db.get(StudentProfile, principal.user.id)
+    if not settings.tutor_past_paper_chat_enabled or not profile or not profile.past_paper_chat_enabled:
         raise DomainError('past_paper_chat_not_released', 'Past-paper chat is not enabled for your account yet.', 403)
     if not db.get(StudentSubject, (principal.user.id, subject_id)):
         raise DomainError('subject_not_enrolled', 'Choose one of your enrolled subjects.', 403)

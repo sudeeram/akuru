@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/lib/query-keys';
 import {
   addTutorAgentTurn, getGuidedQuestions, getTutorQuestionSet, getTutorSessionOptions,
   getTutorSessions, startGuidedQuestion, startTutorSession, submitGuidedWorking, type GuidedQuestion,
@@ -7,6 +9,7 @@ import {
 import type { TutorQuestionSet, TutorSession, TutorSessionOptions } from '@/api/tutoring/tutor.types';
 import { Button } from '@/components/ui/button';
 import { TutorMessageContent } from './tutor-chat-elements';
+import { Picker } from './shared';
 import { TutorQuestionSetCard } from './tutor-question-set-card';
 
 type Order = 'listed' | 'random' | 'marks-ascending' | 'marks-descending';
@@ -38,13 +41,17 @@ function orderQuestions(rows: GuidedQuestion[], order: Order) {
   return ordered;
 }
 
-export function GuidedPractice() {
+export function GuidedPractice({ requestedSubject }: { requestedSubject?: string }) {
+  const queryClient = useQueryClient();
   const [options, setOptions] = useState<TutorSessionOptions>();
   const [session, setSession] = useState<TutorSession>();
   const [subjectId, setSubjectId] = useState('');
   const [mode, setMode] = useState<'topic' | 'paper'>('topic');
   const [source, setSource] = useState('');
   const [order, setOrder] = useState<Order>('listed');
+  const [attemptFilter, setAttemptFilter] = useState('all');
+  const [ratingFilter, setRatingFilter] = useState('any');
+  const [stars, setStars] = useState('3');
   const [catalog, setCatalog] = useState<{ subjectId: string; rows: GuidedQuestion[] }>();
   const [catalogError, setCatalogError] = useState('');
   const [catalogRetry, setCatalogRetry] = useState(0);
@@ -65,10 +72,14 @@ export function GuidedPractice() {
         if (cancelled) return;
         setOptions(choices);
         setSession(active);
-        setSubjectId(choices.subjects.find(item => item.id === active?.subjectId)?.id ?? choices.subjects[0]?.id ?? '');
+        const requested = choices.subjects.find(item => item.id === requestedSubject)?.id;
+        setSubjectId(requested ?? (choices.subjects.length === 1 ? choices.subjects[0].id : ''));
         if (active?.chatScope === 'subject') {
           const current = await getTutorQuestionSet(active.sessionRef);
-          if (!cancelled && current?.guidedPractice && current.status === 'active') setValue(current);
+          if (!cancelled && current?.guidedPractice && current.status === 'active') {
+            setSubjectId(active.subjectId);
+            setValue(current);
+          }
         }
       } catch (cause) {
         if (!cancelled) setError(message(cause));
@@ -76,7 +87,7 @@ export function GuidedPractice() {
     }
     void load();
     return () => { cancelled = true; };
-  }, []);
+  }, [requestedSubject]);
 
   useEffect(() => {
     if (!subjectId) return;
@@ -98,8 +109,15 @@ export function GuidedPractice() {
     ? (subject?.topics ?? []).map(item => [item.topicRef, item.title])
     : papers;
   const selected = choices.some(([id]) => id === source) ? source : choices[0]?.[0] ?? '';
-  const questions = rows.filter(row => mode === 'topic' ? row.topicRefs.includes(selected) : row.paperId === selected)
-    .sort(compareQuestions);
+  const sourceQuestions = rows.filter(row => mode === 'topic' ? row.topicRefs.includes(selected) : row.paperId === selected);
+  const threshold = Number(stars);
+  const questions = sourceQuestions.filter(row => {
+    if (attemptFilter === 'attempted' && !row.attemptCount) return false;
+    if (attemptFilter === 'not-attempted' && row.attemptCount) return false;
+    if (ratingFilter === 'any') return true;
+    if (row.averageStars == null) return false;
+    return ratingFilter === 'below' ? row.averageStars < threshold : row.averageStars > threshold;
+  }).sort(compareQuestions);
   const active = value?.status === 'active';
 
   async function run(operation: () => Promise<void>) {
@@ -147,7 +165,13 @@ export function GuidedPractice() {
       const response = file
         ? await submitGuidedWorking(session.sessionRef, value.setRef, text.replace(/^My answer:\s*/i, ''), file)
         : await addTutorAgentTurn(session.sessionRef, text, 'guided_practice', crypto.randomUUID(), value.setRef);
-      if (response.practiceSet) setValue(response.practiceSet);
+      if (response.practiceSet) {
+        setValue(response.practiceSet);
+        if (response.practiceSet.reward) {
+          setCatalogRetry(count => count + 1);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.auth.state });
+        }
+      }
       setGuidance(response.content);
       if (text.startsWith('My answer:') && response.practiceSet?.answer == null) {
         throw new Error(response.content || 'Your answer could not be saved. Try again.');
@@ -161,47 +185,48 @@ export function GuidedPractice() {
     });
   }
 
-  return <div className="stack">
-    <section className="panel stack" aria-labelledby="guided-practice-title">
+  return <div className="guided-practice-workspace">
+    <section className="panel guided-practice-card" aria-labelledby="guided-practice-title">
       <header>
         <h2 id="guided-practice-title">Guided Tutor</h2>
         <p>Work through released past-paper questions with AI hints, methods and feedback on your answers.</p>
       </header>
       {options && subjects.length === 0 && <p>No subjects are currently available for Tutor practice.</p>}
-      {subjects.length > 0 && <div className="row" style={{ flexWrap: 'wrap' }}>
-        <label>Subject <select value={subjectId} disabled={busy || active} onChange={event => {
-          setSubjectId(event.target.value);
-          setSource('');
-          setCatalogError('');
-        }}>
-          {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>
-        <label>Practise by <select value={mode} disabled={busy || active} onChange={event => {
-          setMode(event.target.value === 'paper' ? 'paper' : 'topic');
-          setSource('');
-        }}>
-          <option value="topic">Topic</option>
-          <option value="paper">Past paper</option>
-        </select></label>
-        <label>{mode === 'topic' ? 'Topic' : 'Past paper'} <select value={selected}
-          disabled={busy || active || !choices.length} onChange={event => setSource(event.target.value)}>
-          {choices.length === 0 && <option value="">No options available</option>}
-          {choices.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-        </select></label>
+      {subjects.length > 0 && <div className="practice-selectors">
+        <Picker label="Subject" value={subjectId} placeholder="Choose a subject" disabled={busy || active}
+          options={subjects.map(item => ({ value: item.id, label: item.name }))}
+          onChange={id => { setSubjectId(id); setSource(''); setCatalogError(''); }} />
+        <Picker label="Practise by" value={mode} disabled={busy || active}
+          options={[{ value: 'topic', label: 'Topic' }, { value: 'paper', label: 'Past paper' }]}
+          onChange={next => { setMode(next === 'paper' ? 'paper' : 'topic'); setSource(''); }} />
+        <Picker label={mode === 'topic' ? 'Topic' : 'Past paper'} value={selected}
+          disabled={busy || active || !choices.length}
+          placeholder={!subjectId ? 'Choose a subject first' : catalog?.subjectId === subjectId ? 'No options available' : 'Loading…'}
+          options={choices.map(([id, title]) => ({ value: id, label: title }))}
+          onChange={setSource} />
       </div>}
       {error && <div role="alert" className="error">{error} <Link to="/student/tutor-room">Open Tutor room</Link></div>}
     </section>
 
     {active && value && <>
-      {queue.length > 0 && <output>Question {position + 1} of {queue.length} selected items</output>}
-      {guidance && <section className="panel" aria-live="polite"><TutorMessageContent content={guidance} /></section>}
+      {queue.length > 0 && <output className="practice-result-count">Question {position + 1} of {queue.length}</output>}
+      {guidance && <section className="panel guided-practice-guidance" aria-live="polite"><TutorMessageContent content={guidance} /></section>}
       <TutorQuestionSetCard key={value.setRef} value={value} busy={busy} send={send}
-        nextLabel={queue[position + 1] ? 'Next question' : 'Finish practice'}
+        nextLabel={queue[position + 1] ? 'Next question' : 'Complete practice'}
         allowWorkingUpload
         workingUrl={session && `/api/v1/tutoring/sessions/${session.sessionRef}/guided-practice/${value.setRef}/working`} />
     </>}
 
-    {!active && <section className="panel stack" aria-label="Released practice questions">
+    {!active && Boolean(subjectId || value?.status === 'completed') && (
+      <section className="panel guided-practice-card" aria-labelledby="guided-practice-questions">
+        <header className="practice-question-heading">
+          <h3 id="guided-practice-questions">Released questions</h3>
+          {selected && catalog?.subjectId === subjectId && (
+            <output className="practice-result-count">
+              {questions.length} of {sourceQuestions.length} questions and subparts
+            </output>
+          )}
+        </header>
       {value?.status === 'completed' && queue.length > 0 && position + 1 === queue.length &&
         <output>You’ve reached the end of this selection.</output>}
       {value?.status === 'completed' && queue[position + 1] &&
@@ -209,32 +234,49 @@ export function GuidedPractice() {
       {catalogError ? <div role="alert" className="error">{catalogError}{' '}
         <Button variant="outline" onClick={() => { setCatalogError(''); setCatalogRetry(count => count + 1); }}>Retry</Button>
       </div> : subjectId && catalog?.subjectId !== subjectId && <output>Loading released questions…</output>}
-      {catalog?.subjectId === subjectId && <p>{questions.length} released {questions.length === 1 ? 'item' : 'items'}. Questions with subparts are listed separately.</p>}
+      {!catalogError && catalog?.subjectId === subjectId && !selected && (
+        <p>{choices.length ? `Choose a ${mode === 'topic' ? 'topic' : 'past paper'} to see its questions.` : 'No released questions are available for this selection.'}</p>
+      )}
+      {sourceQuestions.length > 0 && <div className="practice-selectors practice-question-filters">
+        <Picker label="Attempt status" value={attemptFilter} onChange={setAttemptFilter}
+          options={[{ value: 'all', label: 'All questions' }, { value: 'attempted', label: 'Attempted' },
+            { value: 'not-attempted', label: 'Not attempted' }]} />
+        <Picker label="Average rating" value={ratingFilter} onChange={setRatingFilter}
+          options={[{ value: 'any', label: 'Any rating' }, { value: 'below', label: 'Below' }, { value: 'above', label: 'Above' }]} />
+        {ratingFilter !== 'any' && <Picker label="Star threshold" value={stars} onChange={setStars}
+          options={Array.from({ length: 11 }, (_, i) => ({ value: String(i / 2), label: `${i / 2} stars` }))} />}
+      </div>}
+      {sourceQuestions.length > 0 && !questions.length && <p>No questions match your filters.</p>}
       {questions.length > 0 && <>
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          {mode === 'topic' && <label>Question order <select value={order} disabled={busy} onChange={event => setOrder(event.target.value as Order)}>
-            <option value="listed">Listed order</option>
-            <option value="random">Random</option>
-            <option value="marks-ascending">Marks, lowest first</option>
-            <option value="marks-descending">Marks, highest first</option>
-          </select></label>}
+        <div className="practice-start-controls">
+          {mode === 'topic' && <Picker label="Question order" value={order} disabled={busy}
+            options={[
+              { value: 'listed', label: 'Listed order' },
+              { value: 'random', label: 'Random' },
+              { value: 'marks-ascending', label: 'Marks, lowest first' },
+              { value: 'marks-descending', label: 'Marks, highest first' },
+            ]}
+            onChange={next => setOrder(next as Order)} />}
           <Button disabled={busy} onClick={() => void begin(orderQuestions(questions, mode === 'topic' ? order : 'listed'))}>
             {mode === 'paper' ? 'Start past paper' : 'Start topic practice'}
           </Button>
         </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table">
-            <thead><tr><th scope="col">Question</th>{mode === 'topic' && <th scope="col">Past paper</th>}<th scope="col">Marks</th><th scope="col">Practise</th></tr></thead>
+        <div className="practice-question-table-wrap">
+          <table className="admin-table practice-question-table" aria-label="Released practice questions">
+            <thead><tr><th scope="col">Question</th>{mode === 'topic' && <th scope="col">Past paper</th>}<th scope="col">Marks</th><th scope="col">Attempts</th><th scope="col">Average stars</th><th scope="col">Practise</th></tr></thead>
             <tbody>{questions.map((item, index) => <tr key={item.releaseId}>
               <th scope="row">{item.questionLabel}</th>
               {mode === 'topic' && <td>{item.paperTitle}</td>}
               <td>{item.marks}</td>
-              <td><Button variant="outline" disabled={busy} aria-label={`Open ${item.paperTitle} ${item.questionLabel}`}
+              <td>{item.attemptCount || 0}</td>
+              <td>{item.averageStars == null ? 'Unrated' : `${item.averageStars.toFixed(1)} / 5`}</td>
+              <td><Button size="sm" variant="outline" disabled={busy} aria-label={`Open ${item.paperTitle} ${item.questionLabel}`}
                 onClick={() => void begin(questions, index)}>Open question</Button></td>
             </tr>)}</tbody>
           </table>
         </div>
       </>}
-    </section>}
+      </section>
+    )}
   </div>;
 }

@@ -26,6 +26,7 @@ export type Student = {
   avatar?: AvatarConfig | null;
   accountRef: string;
   tutorRelease?: Schemas["StudentTutorReleaseResponse"] | null;
+  pastPaperChatEnabled?: boolean | null;
   lastLoginAt?: string | null;
   parentId: string;
   username: string;
@@ -106,6 +107,7 @@ export type State = {
   questions: Question[];
   students: Student[];
   attempts: Attempt[];
+  todayActivity?: Schemas["StudentTodayActivityResponse"] | null;
   assignments: Assignment[];
   documents: Doc[];
   exams: Exam[];

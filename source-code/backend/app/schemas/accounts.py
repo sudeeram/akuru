@@ -46,6 +46,7 @@ class UpdateStudentRequest(BaseModel):
     term: Literal["Term1", "Term2", "Term3"] | None = None
     progression: list[str] = Field(default_factory=list, max_length=6)
     subjects: list[str] = Field(max_length=8)
+    pastPaperChatEnabled: bool | None = None
 
     @model_validator(mode="after")
     def clean_name(self):

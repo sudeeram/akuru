@@ -1,9 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouterState } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
+import { Coins, Star } from 'lucide-react';
 import { api, errorMessage, type State } from '@/api';
 import { courseOptions } from '@/lib/course-enrolment';
 import { studentWalletQueryKey } from '@/lib/query-client';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { FilterToolbar } from '@/components/portal/workspace';
 import { AccountTablePagination, useAccountTablePagination } from '@/components/portal/account-table-pagination';
 import {
@@ -24,6 +27,7 @@ type Wallet = {
   usageByFeature?: Record<string, { coins: number; units: number }>;
   features: Record<string, boolean>;
   navigation?: Record<string, boolean>;
+  xp?: number;
 };
 type Learner = {
   ref: string;
@@ -72,18 +76,30 @@ const walletTimestamp = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Colombo',
 });
 
-export function StudentCoinIndicator({ wallet, updatedAt }: { wallet: Wallet; updatedAt: number }) {
+export function StudentRewards({ wallet, updatedAt }: { wallet: Wallet; updatedAt: number }) {
+  return <div className="student-rewards" aria-label="Student rewards">
+    <StudentCoinIndicator wallet={wallet} updatedAt={updatedAt} />
+    <span className="student-xp" title="Lifetime experience points">
+      <Star aria-hidden="true" className="student-reward-icon student-reward-icon--xp" />
+      <span><strong>{(wallet.xp ?? 0).toLocaleString()}</strong> XP</span>
+    </span>
+  </div>;
+}
+
+function StudentCoinIndicator({ wallet, updatedAt }: { wallet: Wallet; updatedAt: number }) {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const percent = Math.floor(wallet.percent);
   const color = wallet.percent < 10 ? '#ad2435' : wallet.percent < 20 ? '#a65c00' : '#08774c';
   return (
-    <details className="coin-indicator">
-      <summary aria-label={`AI Coins, ${percent}% available`}>
+    <Popover key={pathname}>
+      <PopoverTrigger className="coin-indicator-trigger" aria-label={`AI Coins, ${percent}% available`}>
         <span className="coin-ring" style={{ background: `conic-gradient(${color} ${wallet.percent}%, #d6dbe2 0)` }}>
           <span>{percent}%</span>
         </span>
+        <Coins aria-hidden="true" className="student-reward-icon student-reward-icon--coins" />
         <span>AI Coins</span>
-      </summary>
-      <div className="coin-indicator-detail">
+      </PopoverTrigger>
+      <PopoverContent align="end" className="coin-indicator-detail" aria-label="AI Coins details">
         <strong>{wallet.balance.toLocaleString()} coins available</strong>
         <span>{wallet.textTokens.toLocaleString()} text tokens used</span>
         <span title="Sri Lanka time">
@@ -97,8 +113,8 @@ export function StudentCoinIndicator({ wallet, updatedAt }: { wallet: Wallet; up
             Last updated <time dateTime={new Date(updatedAt).toISOString()}>{walletTimestamp.format(updatedAt)}</time>
           </span>
         )}
-      </div>
-    </details>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -207,7 +223,7 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
     void save(() => action(form), success);
   };
   return (
-    <div className={admin ? (accountsOnly ? 'panel coin-workspace coin-workspace-compact' : 'coin-admin-workspace stack') : 'stack'}>
+    <div className={admin ? (accountsOnly ? 'panel coin-workspace coin-workspace-compact learner-coins-card' : 'coin-admin-workspace stack') : 'stack'}>
       <h2>{accountsOnly ? 'Learner AI Coins and category' : admin ? 'AI Coins' : 'Account support'}</h2>
       {(error || learners.error || assignments.error || costs.error || audiences.error) &&
         <p role="alert">{error || errorMessage(learners.error || assignments.error || costs.error || audiences.error)}</p>}
@@ -260,7 +276,7 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
         {temporaryPassword && <p><code>{temporaryPassword}</code> <button type="button" onClick={() => setTemporaryPassword('')}>Hide temporary password</button></p>}
       </>}
       </section>}
-      <section className={accountsOnly ? 'stack' : 'panel coin-workspace'}>
+      <section className={accountsOnly ? 'learner-coins-controls' : 'panel coin-workspace'}>
         {!accountsOnly && <h3>Assign AI Coins</h3>}
       {accountsOnly ? (
         <div className="coin-student-picker">
@@ -294,10 +310,14 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
         </label>
       )}
       {selected?.wallet && <>
-        <p>{selected.wallet.balance} coins available · {selected.wallet.textTokens.toLocaleString()} text tokens used · {selected.wallet.expired ? 'Expired' : date(selected.wallet.expiresAt)}</p>
+        <p className={accountsOnly ? 'learner-coin-balance' : undefined}>
+          <strong>{selected.wallet.balance.toLocaleString()} coins available</strong>
+          {' · '}{selected.wallet.textTokens.toLocaleString()} text tokens used
+          {' · '}{selected.wallet.expired ? 'Expired' : `Expires ${date(selected.wallet.expiresAt)}`}
+        </p>
         {admin && selected.wallet.usageByFeature && Object.entries(selected.wallet.usageByFeature).map(([feature, usage]) =>
           <p key={feature}>{feature.replaceAll('_', ' ')} · {usage.coins} coins · {usage.units.toLocaleString()} {feature === 'tutor_voice' ? 'seconds' : 'tokens'}</p>)}
-        {admin && <label>Student category
+        {admin && <label className={accountsOnly ? 'learner-coin-category' : undefined}>Student category
           <select disabled={pending} value={selected.premier ? 'premier' : 'student'}
             onChange={(event) => { const premier = event.target.value === 'premier'; void save(() => api(`admin/learners/${selection}/premier`, { premier }), 'Category saved.'); }}>
             <option value="student">Student</option><option value="premier">Premier Student</option>
@@ -319,7 +339,9 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
             </select>
           </label>
           <label>USD value<input required type="number" name="usdValue" min="0.01" step="0.01" /></label>
-          <button type="submit" disabled={pending}>Assign coins</button>
+          {accountsOnly
+            ? <Button type="submit" disabled={pending}>Assign coins</Button>
+            : <button type="submit" disabled={pending}>Assign coins</button>}
         </form>
       </>}
       </section>

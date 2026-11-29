@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '@/api';
+import { Switch } from '@/components/ui/switch';
 
 const groups = [
   { label: 'Overview', links: { progress: 'My progress', plan: 'Study plan' } },
@@ -23,21 +24,27 @@ export function StudentNavigationSettings({ actor }: { actor: string }) {
     },
   });
 
-  return <section className="panel coin-workspace stack" aria-labelledby="student-navigation-heading">
+  return <section className="panel student-navigation-settings" aria-labelledby="student-navigation-heading">
     <header>
       <h2 id="student-navigation-heading">Student navigation</h2>
       <p>Choose which links regular Students see in their menu. Premier Students see every link, and saved links continue to work.</p>
     </header>
     {settings.isPending && <output>Loading navigation settings…</output>}
     {settings.error && <p className="error" role="alert">{errorMessage(settings.error)}</p>}
-    {settings.data && <div className="coin-audience-grid">
-      {groups.map(({ label, links }) => <fieldset key={label} className="stack" disabled={save.isPending}>
+    {settings.data && <div className="student-navigation-groups">
+      {groups.map(({ label, links }) => <fieldset key={label} disabled={save.isPending}>
         <legend>{label}</legend>
-        {Object.entries(links).map(([link, title]) => <label key={link} className="row">
-          <input type="checkbox" checked={settings.data[link] !== false}
-            onChange={event => save.mutate({ link, visible: event.target.checked })} />
-          {title}
-        </label>)}
+        {Object.entries(links).map(([link, title]) => {
+          const id = `student-navigation-${link}`;
+          return <div key={link} className="student-navigation-setting">
+            <label htmlFor={id}>{title}</label>
+            <Switch id={id}
+              checked={settings.data[link] !== false}
+              disabled={save.isPending}
+              onCheckedChange={visible => save.mutate({ link, visible })}
+            />
+          </div>;
+        })}
       </fieldset>)}
     </div>}
     {save.isError && <p className="error" role="alert">{errorMessage(save.error)}</p>}

@@ -31,6 +31,7 @@ class CommunityChoice(BaseModel):
 
 class CommunitySettings(BaseModel):
     publicName: str
+    xp: int = 0
     enabled: bool
     visibleSubjectIds: list[str]
     nameChangeRequired: bool
@@ -40,6 +41,7 @@ class CommunitySettings(BaseModel):
 
 class CommunityMember(BaseModel):
     ref: str
+    xp: int = 0
     publicName: str
     avatar: StudentAvatarConfig | None
     subjects: list[CommunityChoice]

@@ -146,6 +146,7 @@ class StudentProfile(TimestampMixin, Base):
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     parent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     course_id: Mapped[str | None] = mapped_column(ForeignKey("courses.id", ondelete="RESTRICT"))
+    past_paper_chat_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     avatar_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
@@ -1994,4 +1995,26 @@ class TutorQuestionSet(Base):
         CheckConstraint("source_kind IN ('official','generated')", name="ck_tutor_question_set_kind"),
         CheckConstraint("requested_count BETWEEN 1 AND 20", name="ck_tutor_question_set_count"),
         Index("uq_active_tutor_question_set", "session_id", unique=True, postgresql_where=text("status = 'active'")),
+    )
+
+
+class GuidedPracticeAttempt(Base):
+    """One reward record per submitted Guided Tutor item, independent of transcript retention."""
+    __tablename__ = "guided_practice_attempts"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="CASCADE"))
+    question_id: Mapped[uuid.UUID]
+    release_id: Mapped[uuid.UUID]
+    part_label: Mapped[str] = mapped_column(String(40))
+    content_key: Mapped[str] = mapped_column(String(64))
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    score: Mapped[int | None] = mapped_column(Integer)
+    maximum: Mapped[int] = mapped_column(Integer)
+    half_stars: Mapped[int | None] = mapped_column(Integer)
+    xp: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        Index("ix_guided_attempt_student_item", "student_id", "question_id", "part_label", "content_key"),
+        CheckConstraint("maximum > 0 AND (score IS NULL OR score BETWEEN 0 AND maximum)", name="ck_guided_attempt_score"),
+        CheckConstraint("(score IS NULL AND half_stars IS NULL) OR (score IS NOT NULL AND half_stars IS NOT NULL AND half_stars BETWEEN 0 AND 10)", name="ck_guided_attempt_stars"),
+        CheckConstraint("xp BETWEEN 10 AND 100 AND xp % 10 = 0", name="ck_guided_attempt_xp"),
     )

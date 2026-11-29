@@ -14,7 +14,7 @@ from app.errors import DomainError
 from app.models import AIInvocation, AIProviderAttempt, AuditEvent, StudentCoinEvent, StudentFeatureAudience, StudentProfile, StudentRollout, StudentSubject, User
 from app.permissions import require_csrf_roles, require_roles
 from app.security import Principal
-from app.services import course_enrolment, student_coins, student_rollout
+from app.services import course_enrolment, guided_rewards, student_coins, student_rollout
 
 router = APIRouter(tags=["student commerce"])
 DB = Annotated[Session, Depends(get_db)]
@@ -129,6 +129,7 @@ def wallet(db: DB, principal: Student):
                   if student_rollout.is_premier(db, principal.user.id) else _navigation(db))
     return {**student_coins.snapshot(db, principal.user.id),
             "navigation": navigation,
+            "xp": guided_rewards.totals(db, [principal.user.id]).get(principal.user.id, 0),
             "features": {feature: student_rollout.allowed(db, principal.user.id, feature)
                          for feature in student_rollout.FEATURES}}
 

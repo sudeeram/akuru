@@ -263,6 +263,8 @@ export type GuidedQuestion = {
   questionLabel: string;
   marks: number;
   topicRefs: string[];
+  attemptCount: number;
+  averageStars: number | null;
 };
 
 export const getGuidedQuestions = (subjectId: string) =>

@@ -11,7 +11,7 @@ from app.repositories.students import StudentRepository
 from app.repositories.users import UserRepository
 from app.schemas.student_avatar import public_avatar
 from app.security import Principal
-from app.services import course_enrolment, assessments, mastery, study_plans, tutor_release, weaknesses
+from app.services import course_enrolment, assessments, guided_rewards, mastery, study_plans, tutor_release, weaknesses
 from app.models import Assessment, Textbook, TextbookGroup, TextbookTopic, TextbookTopicDocument, StudentTutorPilot
 
 
@@ -66,6 +66,8 @@ def student_rows(db: Session, principal: Principal) -> list[dict]:
             "accountRef": user.public_ref,
             "lastLoginAt": user.last_login_at.isoformat() if user.last_login_at else None,
         }
+        if principal.user.role == "admin":
+            row["pastPaperChatEnabled"] = profile.past_paper_chat_enabled
         if show_tutor_release:
             row["tutorRelease"] = tutor_release.summary(scoped_release, user.id, overrides.get(user.id), now)
         result.append(row)
@@ -238,6 +240,8 @@ def get_portal_state(db: Session, principal: Principal) -> dict:
         "drafts": {},
         "questions": assessment_questions,
         "attempts": assessment_attempts,
+        "todayActivity": (guided_rewards.today_activity(db, principal.user.id)
+                          if principal.user.role == "student" and not principal.user.must_change_password else None),
         "assignments": [],
         "documents": portal_documents,
         "exams": exams,

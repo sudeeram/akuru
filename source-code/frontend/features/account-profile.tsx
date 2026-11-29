@@ -64,20 +64,63 @@ function CourseList({ student, data }: { student: Student; data: State }) {
     </ul>
   );
 }
+export function ProfileBanner({ data, avatar, onEditAvatar, showBot }: {
+  data: State;
+  avatar?: AvatarConfig | null;
+  onEditAvatar?: () => void;
+  showBot?: boolean;
+}) {
+  const profile = profileDetails(data);
+  const { student, role } = profile;
+  const displayedAvatar = avatar === undefined ? student?.avatar : avatar;
+  return (
+      <section className={showBot ? "profile-banner profile-banner-with-bot" : "profile-banner"} aria-label="Profile summary">
+        <div className="profile-banner-pattern" aria-hidden="true" />
+        <div className="profile-identity">
+          <div className="profile-avatar-actions">
+            {onEditAvatar ? (
+              <button type="button" className="profile-avatar profile-avatar-link"
+                aria-label="Edit your avatar" title="Edit your avatar" onClick={onEditAvatar}>
+                <StudentAvatar avatar={displayedAvatar} fallback={profile.initials} />
+              </button>
+            ) : (
+              <span className="profile-avatar">
+                <StudentAvatar avatar={role === 'student' ? displayedAvatar : null} fallback={profile.initials} />
+              </span>
+            )}
+          </div>
+          <div>
+            <span className="profile-role">{profile.roleName}</span>
+            <h2>{data.user.name}</h2>
+            <p>
+              @{data.user.username}
+              {student
+                ? ` · ${learnerLevel(student, data.catalog.courseOnlyEnrolment)}`
+                : ''}
+            </p>
+          </div>
+        </div>
+        {showBot && <div className="profile-banner-bot bot-sticker bot-checklist" aria-hidden="true" />}
+      </section>
+  );
+}
+
 export function AccountProfile({
   data,
   navigate,
   refresh,
   notify,
+  startWithAvatarEditor = false,
 }: {
   data: State;
   navigate: (path: string) => void;
   refresh: () => Promise<void>;
   notify: (message: string) => void;
+  startWithAvatarEditor?: boolean;
 }) {
   const profile = profileDetails(data);
   const { role, student, children } = profile;
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(startWithAvatarEditor);
   const [savedAvatar, setSavedAvatar] = useState<
     AvatarConfig | null | undefined
   >(undefined);
@@ -97,34 +140,8 @@ export function AccountProfile({
           </Button>
         }
       />
-      <section className="profile-banner" aria-label="Profile summary">
-        <div className="profile-banner-pattern" aria-hidden="true" />
-        <div className="profile-identity">
-          <div className="profile-avatar-actions">
-            <span className="profile-avatar">
-              <StudentAvatar
-                avatar={role === 'student' ? avatar : null}
-                fallback={profile.initials}
-              />
-            </span>
-            {role === 'student' && (
-              <button type="button" onClick={() => setEditorOpen(true)}>
-                {avatar ? 'Edit avatar' : 'Create my avatar'}
-              </button>
-            )}
-          </div>
-          <div>
-            <span className="profile-role">{profile.roleName}</span>
-            <h2>{data.user.name}</h2>
-            <p>
-              @{data.user.username}
-              {student
-                ? ` · ${learnerLevel(student, data.catalog.courseOnlyEnrolment)}`
-                : ''}
-            </p>
-          </div>
-        </div>
-      </section>
+      <ProfileBanner data={data} avatar={avatar}
+        onEditAvatar={role === 'student' ? () => setEditorOpen(true) : undefined} />
       {role === 'student' && editorOpen && (
         <StudentAvatarEditor
           current={avatar}

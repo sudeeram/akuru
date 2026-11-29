@@ -12,11 +12,11 @@ from sqlalchemy.pool import StaticPool
 from app.api.v1.community import router
 from app.database import get_db
 from app.models import (User, StudentProfile, StudentProgression, StudentSubject, Course, Subject,
-    CommunityProfile, CommunityFollow, CommunityNotification, CommunityBlock, CommunityReport, AuditEvent)
+    CommunityProfile, CommunityFollow, CommunityNotification, CommunityBlock, CommunityReport, AuditEvent, GuidedPracticeAttempt)
 from app.security import Principal, digest, get_principal
 from app.services.community import now
 
-MODELS=(User,StudentProfile,Course,Subject,StudentProgression,StudentSubject,CommunityProfile,CommunityFollow,CommunityNotification,CommunityBlock,CommunityReport,AuditEvent)
+MODELS=(User,StudentProfile,Course,Subject,StudentProgression,StudentSubject,CommunityProfile,CommunityFollow,CommunityNotification,CommunityBlock,CommunityReport,AuditEvent,GuidedPracticeAttempt)
 BASE='/api/v1/community'
 
 
@@ -78,12 +78,17 @@ def follow(client,db,users,actor='one',target='two'):
 
 def test_course_discovery_subject_filters_and_minimal_identity(community):
     client,db,users=community
+    db.add(GuidedPracticeAttempt(id=uuid.uuid4(), student_id=users['two'].id,
+        question_id=uuid.uuid4(), release_id=uuid.uuid4(), part_label='a', content_key='a'*64,
+        submitted_at=now(), score=1, maximum=4, half_stars=3, xp=30))
+    db.commit()
     result=members(client)
     assert result.status_code==200
     assert result.headers['cache-control']=='no-store'
     assert [m['publicName'] for m in result.json()['members']]==['Novatwo']
     learner=result.json()['members'][0]
-    assert set(learner)=={'ref','publicName','avatar','subjects','following','followsYou'}
+    assert set(learner)=={'ref','publicName','avatar','subjects','following','followsYou','xp'}
+    assert learner['xp']==30
     assert 'Private identity' not in result.text and 'private-' not in result.text
     assert str(users['two'].id) not in result.text
     assert members(client,subject='science').json()['members']==[]

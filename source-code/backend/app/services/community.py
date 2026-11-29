@@ -53,9 +53,11 @@ def choices(rows):
 
 
 def settings(db, actor):
+    from app.services.guided_rewards import totals
     p = own(db, actor)
     enrolled = subjects(db, actor)
     return {'publicName': p.public_name if p else '', 'enabled': p.enabled if p else False,
+        'xp': totals(db, [actor]).get(actor, 0),
         'visibleSubjectIds': [s.id for s in enrolled if p and s.id in p.visible_subject_ids],
         'nameChangeRequired': p.name_change_required if p else False,
         'courses': choices(db.scalars(select(Course).where(Course.id.in_(course_ids(db, actor))).order_by(Course.name))),
@@ -127,9 +129,12 @@ def connection(db, first, second):
     return db.get(Follow, (first, second)) is not None
 
 
-def member(db, actor, profile):
+def member(db, actor, profile, *, xp=None):
+    if xp is None:
+        from app.services.guided_rewards import totals
+        xp = totals(db, [profile.student_id]).get(profile.student_id, 0)
     student = db.get(StudentProfile, profile.student_id)
-    return {'ref': profile.public_ref, 'publicName': profile.public_name,
+    return {'ref': profile.public_ref, 'publicName': profile.public_name, 'xp': xp,
         'avatar': public_avatar(student.avatar_config) if student else None,
         'subjects': choices([s for s in subjects(db, profile.student_id) if s.id in profile.visible_subject_ids]),
         'following': connection(db, actor, profile.student_id),
@@ -202,7 +207,9 @@ def members(db, actor, kind, course, subject, search, page):
     if search:
         query = query.where(func.lower(Profile.public_name).contains(search.lower(), autoescape=True))
     rows = list(db.scalars(query.order_by(func.lower(Profile.public_name), Profile.public_ref).offset((page-1)*PAGE_SIZE).limit(PAGE_SIZE+1)))
-    return {'members': [member(db, actor, p) for p in rows[:PAGE_SIZE]], 'hasMore': len(rows)>PAGE_SIZE, 'page': page}
+    from app.services.guided_rewards import totals
+    xp = totals(db, [p.student_id for p in rows[:PAGE_SIZE]])
+    return {'members': [member(db, actor, p, xp=xp.get(p.student_id, 0)) for p in rows[:PAGE_SIZE]], 'hasMore': len(rows)>PAGE_SIZE, 'page': page}
 
 
 def follow(db, actor, ref):

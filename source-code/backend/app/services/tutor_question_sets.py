@@ -25,7 +25,7 @@ from app.models import (DocumentAsset, Document, DocumentBlock, RetrievalChunk, 
     TutorPaperChatRequest, TextbookTopic, TutorSession)
 from app.schemas.tutor_question_sets import (FormativeFeedback, GeneratedPracticeItem,
     GeneratedPracticeCheck, GuidedPracticeHelp, TutorQuestionSetState)
-from app.services import tutor_past_papers as papers, tutor_sessions, tutor_sources, marking_rules
+from app.services import tutor_past_papers as papers, tutor_sessions, tutor_sources, marking_rules, guided_rewards
 
 VERSION = 'formative-practice-v1'
 NEXT = {'next', 'next question', 'next one', 'continue', 'resume practice', 'resume set'}
@@ -170,6 +170,7 @@ def _state(row):
         requestedCount=row.requested_count,availableCount=len(items),position=row.position+1,
         completedCount=completed,topicTitles=row.provenance['topicTitles'],question=safe,
         feedback=item.get('feedback') if item else None,answer=item.get('answer') if item else None,
+        reward=item.get('reward') if item else None,
         working={'name': item['working']['name']} if item and item.get('working') else None,
         assisted=bool(item and item.get('assisted')),processing=bool(row.processing_key),
         guidedPractice=bool(row.provenance.get('guidedPractice')),
@@ -493,7 +494,9 @@ def handle(db,settings,principal,session,payload,generator=None,*,working=None,s
                 if item.get('answer') is None:raise DomainError('practice_answer_missing','Submit an answer first.',409)
                 row.items=items;flag_modified(row,'items')
                 try:
-                    db.commit()  # Preserve response even if inference fails.
+                    guided_rewards.record(db, row, item)
+                    flag_modified(row, 'items')
+                    db.commit()  # Preserve response and participation XP even if inference fails.
                 except Exception:
                     if working and item.get('working'):
                         storage.delete(item['working']['key'])
@@ -503,6 +506,7 @@ def handle(db,settings,principal,session,payload,generator=None,*,working=None,s
                     item['feedback'] = guided_working.feedback(db, storage, settings, principal, session, item, generator)
                 else:
                     item['feedback']=_feedback(db,settings,principal,session,row,item,generator)
+                guided_rewards.record(db, row, item)
             row.items=items;flag_modified(row,'items')
         if row.status=='active' and not row.items[row.position].get('prompt'):
             if row.source_kind!='generated':raise DomainError('practice_set_invalid','The selected question is unavailable.',409)

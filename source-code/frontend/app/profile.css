@@ -278,3 +278,27 @@
     padding: 14px;
   }
 }
+
+.profile-avatar-actions > .profile-avatar-link {
+  padding: 0;
+  border-radius: 22px;
+  cursor: pointer;
+}
+
+.profile-avatar-link:focus-visible {
+  outline: 3px solid #bcd9ff;
+  outline-offset: 3px;
+}
+
+.profile-banner-with-bot {
+  padding-inline-end: clamp(5.75rem, 19vw, 11rem);
+}
+
+.profile-banner .profile-banner-bot {
+  position: absolute;
+  inset-inline-end: 0.75rem;
+  inset-block-end: 0.375rem;
+  width: clamp(4.5rem, 16vw, 9rem);
+  height: calc(100% - 0.75rem);
+  pointer-events: none;
+}

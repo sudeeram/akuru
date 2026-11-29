@@ -357,6 +357,7 @@ export type TutorQuestionSet = {
   topicTitles: string[]; processing: boolean; itemStatus: string; assisted: boolean; message: string;
   answer: string | null;
   working?: { name: string } | null;
+  reward?: { stars: number | null; xp: number } | null;
   question: { prompt: string; sharedStem?: string; marks: number; label: string; sourceLabel: string;
     origin: string;
     responseType?: 'text' | 'drawing';
