@@ -8,21 +8,23 @@ import { TutorQuestionContent } from './tutor-question-content';
 import { TutorMessageContent } from './tutor-chat-elements';
 import { DeterministicAnswerInput } from './deterministic-answer-input';
 
-export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorkingUpload, workingUrl, help, answerDeadline}: {
+export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorkingUpload, workingUrl, help, answerDeadline, paused = false, onAnswerChange}: {
   value: TutorQuestionSet; busy: boolean; send: (text: string, file?: File) => Promise<boolean | void>; nextLabel?: string;
-  allowWorkingUpload?: boolean; workingUrl?: string; help?: ReactNode; answerDeadline?: number;
+  allowWorkingUpload?: boolean; workingUrl?: string; help?: ReactNode; answerDeadline?: number; paused?: boolean; onAnswerChange?: () => void;
 }) {
   const [draft, setDraft] = useState('');
   const [working, setWorking] = useState<File>();
   const [workingError, setWorkingError] = useState('');
   const workingInput = useRef<HTMLInputElement>(null);
-  const [expired, setExpired] = useState(() => answerDeadline !== undefined && Date.now() >= answerDeadline);
+  const [expiredDeadline, setExpiredDeadline] = useState<number>();
   useEffect(() => {
     if (answerDeadline === undefined) return;
-    const timeout = window.setTimeout(() => setExpired(true), Math.max(0, answerDeadline - Date.now()));
+    const timeout = window.setTimeout(() => setExpiredDeadline(answerDeadline), Math.max(0, answerDeadline - Date.now()));
     return () => window.clearTimeout(timeout);
   }, [answerDeadline]);
-  const answerDisabled = busy || value.processing || expired;
+  const practiceActionDisabled = busy || value.processing || paused;
+  const expired = answerDeadline !== undefined && expiredDeadline === answerDeadline;
+  const answerDisabled = practiceActionDisabled || expired;
   const q = value.question;
   const sharedAssets = q?.assets?.filter((asset) => asset.placement === 'shared') ?? [];
   const partAssets = q?.assets?.filter((asset) => asset.placement !== 'shared') ?? [];
@@ -54,7 +56,7 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
         {workingUrl ? <a href={workingUrl}>{value.working.name}</a> : value.working.name}
       </p>}
       {value.answer && <details><summary>Your saved response</summary><p style={{whiteSpace: 'pre-wrap'}}>{value.answer}</p></details>}
-      {waiting && <form className="stack" onSubmit={async event => {
+      {waiting && <form className="stack" onChangeCapture={onAnswerChange} onSubmit={async event => {
         event.preventDefault();
         if ((draft.trim() || working) && !answerDisabled && !workingError &&
             await send(`My answer: ${draft.trim()}`, working) !== false) {
@@ -95,7 +97,7 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
               event.target.value = '';
             }} />
           <small id="guided-practice-working-help">PNG, JPEG or PDF · 5 MB max · PDFs up to 3 pages</small>
-          {(working || workingError) && <Button type="button" variant="outline" disabled={busy} onClick={() => {
+          {(working || workingError) && <Button type="button" variant="outline" disabled={practiceActionDisabled} onClick={() => {
             if (workingInput.current) workingInput.current.value = '';
             setWorking(undefined);
             setWorkingError('');
@@ -121,20 +123,20 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
       </div>}
     </>}
     {value.status === 'active' && <div className="guided-item-actions"><div className="guided-help-actions">
-      {!q && <Button disabled={busy} onClick={() => void send('Retry generation')}>Retry generation</Button>}
-      {value.itemStatus === 'feedback_unavailable' && <Button disabled={busy} onClick={() => void send('Retry feedback')}>Retry feedback</Button>}
+      {!q && <Button disabled={practiceActionDisabled} onClick={() => void send('Retry generation')}>Retry generation</Button>}
+      {value.itemStatus === 'feedback_unavailable' && <Button disabled={practiceActionDisabled} onClick={() => void send('Retry feedback')}>Retry feedback</Button>}
       {waiting && <>
-        <Button disabled={busy} variant="outline" onClick={() => void send('Give me a hint')}>{value.guidedPractice ? 'Show a hint' : 'Hint'}</Button>
-        {value.guidedPractice && <Button disabled={busy} variant="outline" onClick={() => void send('Explain the method')}>Explain the method</Button>}
-        <Button disabled={busy} variant="outline" onClick={() => void send('Show answer')}>Show answer</Button>
+        <Button disabled={practiceActionDisabled} variant="outline" onClick={() => void send('Give me a hint')}>{value.guidedPractice ? 'Show a hint' : 'Hint'}</Button>
+        {value.guidedPractice && <Button disabled={practiceActionDisabled} variant="outline" onClick={() => void send('Explain the method')}>Explain the method</Button>}
+        <Button disabled={practiceActionDisabled} variant="outline" onClick={() => void send('Show answer')}>Show answer</Button>
 
       </>}
-      {['feedback', 'revealed', 'skipped'].includes(value.itemStatus) && <Button disabled={busy} onClick={() => { setDraft(''); void send('Next question'); }}>
+      {['feedback', 'revealed', 'skipped'].includes(value.itemStatus) && <Button disabled={practiceActionDisabled} onClick={() => { setDraft(''); void send('Next question'); }}>
         {nextLabel ?? (value.position >= value.availableCount ? (value.guidedPractice ? 'Complete practice' : 'Complete set') : 'Next question')}
       </Button>}
       </div>
       <div className="guided-exit-actions">
-      {waiting && <Button disabled={busy} variant="outline" className={value.guidedPractice ? "guided-skip-button" : undefined} onClick={() => void send('Skip question')}>Skip</Button>}
+      {waiting && <Button disabled={practiceActionDisabled} variant="outline" className={value.guidedPractice ? "guided-skip-button" : undefined} onClick={() => void send('Skip question')}>Skip</Button>}
       <Button disabled={busy} variant="outline" className={value.guidedPractice ? "guided-exit-button" : undefined} onClick={() => {
         const message = value.guidedPractice
           ? 'Exit practice early? Any answer you’re still typing will be discarded.'
@@ -145,8 +147,13 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
     </div>}
     {help}
     {q && value.status === "active" && <>
+      {value.guidedPractice && value.itemStatus === 'revealed' && q.suggestedAnswer && (
+        <section className="panel guided-feedback-detail">
+          <h4>Example answer</h4><TutorMessageContent content={q.suggestedAnswer} />
+        </section>
+      )}
       {q.markingGuidance && <details className="guided-feedback-detail" open={value.guidedPractice && value.itemStatus === "revealed" ? true : undefined}><summary>{value.sourceKind === 'generated' ? 'Generated suggested marking guidance' : 'Approved marking guidance'}</summary>
-        {q.suggestedAnswer && <TutorMessageContent content={q.suggestedAnswer} />}
+        {!value.guidedPractice && q.suggestedAnswer && <TutorMessageContent content={q.suggestedAnswer} />}
         <ul>{q.markingGuidance.map(point => <li key={point.code}>{point.text}</li>)}</ul>
         {q.answerAssets?.map(asset => <figure key={asset.url} style={{margin: 0, maxWidth: 560}}>
           <LearningImage src={asset.url} description={asset.alt} />

@@ -466,3 +466,145 @@ def test_guided_selection_paginates_after_filtering_and_counts_full_marks(monkey
                                       budget=20, order='marks-descending')['queue']
     assert sum(row['marks'] for row in queue) == 20
     assert len(queue) < 25
+
+
+@pytest.mark.integration
+def test_guided_feedback_pilot_preserves_hint_and_awards_xp_once(auth_client, monkeypatch):
+    from app.models import StudentRollout
+    from app.services.guided_rewards import totals
+
+    client, admin_headers, db, root, child, topic, *_ = _ready(auth_client, monkeypatch)
+    assert client.post(root + '/questions/1/chat-release', headers=admin_headers,
+                       json={'partLabel': 'a', 'revision': 1, 'confirmSelfContained': True}).status_code == 200
+    db.add(StudentRollout(student_id=child.id, premier=True))
+    db.commit()
+    pilot_path = '/api/v1/admin/practice/feedback/access/' + child.public_ref
+    assert client.get(pilot_path).json() == {'premier': True, 'enabled': False}
+    assert client.post(pilot_path, headers=admin_headers, json={'enabled': True}).status_code == 200
+    assert client.post('/api/v1/admin/student-navigation/community?category=premier',
+                       headers=admin_headers, json={'visible': False}).status_code == 200
+    assert client.get('/api/v1/admin/student-navigation').json()['community'] is True
+    headers, _ = _login_student(client, child, topic)
+    assert client.get('/api/v1/student/ai-coins').json()['navigation']['community'] is False
+    guided_root = open_guided_session(client, headers)
+    release, = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry').json()
+
+    def start_question():
+        response = client.post(guided_root + '/question-set', headers=headers,
+                               json={'releaseId': release['releaseId'], 'requestKey': uuid.uuid4().hex})
+        assert response.status_code == 201, response.text
+        return response.json()['setRef']
+
+    def turn(command, set_ref):
+        response = client.post(guided_root + '/agent-turns', headers=headers, json={
+            'message': command, 'requestKey': uuid.uuid4().hex, 'guidedSetRef': set_ref,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def invoke(db, settings, principal, request, operation, generator):
+        if request.prompt_name == 'guided_past_paper_model_answer':
+            return AIResult(request.output_type(answer='One spot means the substance is pure.'),
+                            'fixture', 'fixture-answer', None, AIUsage(10, 20, 30), 1, 1)
+        return AIResult(request.output_type(guidance='Look carefully at how many spots appear.'),
+                        'fixture', 'fixture-guidance', None, AIUsage(10, 20, 30), 1, 1)
+
+    monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
+    first = start_question()
+    hint = turn('Give me a hint', first)
+    path = '/api/v1/practice/feedback'
+    view = '/api/v1/admin/practice/feedback'
+    payload = {'setRef': first, 'rating': 5, 'areas': ['hint'], 'responseRef': hint['turnRef']}
+    assert client.get(view).status_code == 403
+    assert client.post(path, json=payload).status_code == 403
+    assert client.post(path, headers=headers, json={**payload, 'responseRef': 'invalid'}).status_code == 422
+    saved = client.post(path, headers=headers, json=payload)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()['xpAwarded'] == 10
+    assert client.post(path, headers=headers, json=payload).json()['xpAwarded'] == 0
+    turn('Explain the method', first)
+    revealed = turn('Show answer', first)['practiceSet']
+    assert revealed['question']['suggestedAnswer'] == 'One spot means the substance is pure.'
+    assert revealed['assisted'] and revealed['feedback'] is None
+    turn('Next question', first)
+    second = start_question()
+    assert client.post(path, headers=headers, json={'setRef': second, 'rating': 1}).json()['xpAwarded'] == 0
+    assert totals(db, [child.id])[child.id] == 10
+
+    _, username, password = auth_client
+    login = client.post('/api/v1/auth/login', json={'username': username, 'password': password})
+    csrf = {'X-CSRF-Token': login.json()['csrfToken']}
+    assert client.post(pilot_path, headers=csrf, json={'enabled': False}).status_code == 200
+    distribution = client.get(view, params={'area': 'hint', 'rating': 5}).json()['items'][0]['distribution']
+    assert distribution == {'1': 1, '2': 0, '3': 0, '4': 0, '5': 1}
+    detail_path = view + '/' + saved.json()['id']
+    report = client.get(detail_path).json()
+    assert report['context']['exchanges'] == [{'ref': hint['turnRef'], 'text': hint['content']}]
+    assert report['context']['answerRevealed'] is False
+    assert client.patch(detail_path, headers=csrf, json={'status': 'resolved', 'note': 'Reviewed'}).status_code == 200
+
+    login = client.post('/api/v1/auth/login', json={'username': child.username, 'password': password})
+    assert client.post(path, headers={'X-CSRF-Token': login.json()['csrfToken']}, json=payload).status_code == 403
+
+
+@pytest.mark.integration
+def test_practice_tutor_reuses_teaching_and_keeps_turns_separate(auth_client, monkeypatch):
+    from app.config import get_settings
+    from app.main import app
+    from app.models import TutorSession
+    from app.repositories import tutor_agent as repository
+
+    client, admin_headers, db, root, child, topic, *_, settings = _ready(auth_client, monkeypatch)
+    settings = settings.model_copy(update={"tutor_supplementary_enabled": True})
+    app.dependency_overrides[get_settings] = lambda: settings
+    assert client.post(root + '/questions/1/chat-release', headers=admin_headers,
+                       json={'partLabel': 'a', 'revision': 1, 'confirmSelfContained': True}).status_code == 200
+    headers, chat_ref = _login_student(client, child, topic)
+    guided_root = open_guided_session(client, headers)
+    release, = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry').json()
+    started = client.post(guided_root + '/question-set', headers=headers,
+                          json={'releaseId': release['releaseId'], 'requestKey': uuid.uuid4().hex})
+    assert started.status_code == 201, started.text
+    set_ref = started.json()['setRef']
+    path = '/api/v1/practice/tutor/' + set_ref
+    assert client.get(path).json() == {'turns': []}
+    assert client.get('/api/v1/practice/tutor/wrong-occurence').status_code == 404
+    assert client.post(path + '/turns', json={'message': 'Explain chromatography', 'requestKey': uuid.uuid4().hex}).status_code == 403
+    tasks = []
+
+    def invoke(db, settings, principal, request, operation, generator):
+        tasks.append(json.loads(request.task))
+        return AIResult(request.output_type(answerBasis='supplementary', additionalContent='Chromatography separates substances.',
+                                            groundedContent='', boundaryContent='', citationRefs=[],
+                                            followUpChoices=[], proposedSignals=[]),
+                        'fixture', 'fixture-teaching', None, AIUsage(10, 20, 30), 1, 1)
+
+    monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
+    payload = {'message': 'How does this question connect to what I have learned?', 'requestKey': uuid.uuid4().hex}
+    first = client.post(path + '/turns', headers=headers, json=payload)
+    assert first.status_code == 200, first.text
+    assert 'Chromatography separates' in first.json()['content']
+    assert tasks[0]['practiceQuestionContext']['prompt']
+    assert set(tasks[0]['practiceQuestionContext']) == {'prompt', 'stem', 'topics', 'visuals'}
+    assert client.post(path + '/turns', headers=headers, json=payload).json() == first.json()
+    follow = client.post(path + '/turns', headers=headers,
+                         json={'message': 'Why does it work?', 'requestKey': uuid.uuid4().hex})
+    assert follow.status_code == 200, follow.text
+    assert len(tasks) == 2 and tasks[1]['recentTranscript']
+    assert len(client.get(path).json()['turns']) == 4
+    chat = db.scalar(select(TutorSession).where(TutorSession.public_ref == chat_ref))
+    assert repository.recent(db, chat.id) == []
+    assert client.get(guided_root + '/question-set').json()['answer'] is None
+    from app.models import StudentRollout
+    db.add(StudentRollout(student_id=child.id, premier=True, practice_feedback=True))
+    db.commit()
+    report = client.post('/api/v1/practice/feedback', headers=headers, json={
+        'setRef': set_ref, 'rating': 4, 'areas': ['tutor'], 'responseRef': follow.json()['turnRef'],
+    })
+    assert report.status_code == 200, report.text
+    _, username, password = auth_client
+    client.post('/api/v1/auth/login', json={'username': username, 'password': password})
+    assert client.get(path).status_code == 403
+    reviewed = client.get('/api/v1/admin/practice/feedback/' + report.json()['id']).json()
+    assert reviewed['context']['exchanges'][-1]['studentMessage'] == 'Why does it work?'
+    assert reviewed['context']['exchanges'][-1]['text'] == follow.json()['content']

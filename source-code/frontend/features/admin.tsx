@@ -2,6 +2,7 @@
 import { courseOptions, learnerLevel } from '@/lib/course-enrolment';
 import { AccountTablePagination, useAccountTablePagination } from '@/components/portal/account-table-pagination';
 import { CourseReadiness } from './course-readiness';
+import { PilotFeedbackToggle } from './practice-feedback';
 import { StudentNavigationSettings } from './student-navigation-settings';
 import { CreateOperatorAccount, StaffCoinWorkspace } from './student-coins';
 import {
@@ -1122,6 +1123,7 @@ export function AdminWorkspace(p: Props) {
                         />
                       </div>
                     )}
+                    {editedStudent?.accountRef && <PilotFeedbackToggle key={editedStudent.accountRef} accountRef={editedStudent.accountRef} />}
                   </>
                 )}
                 <div className="button-row">

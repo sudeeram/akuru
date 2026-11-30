@@ -4,6 +4,7 @@ import { MetadataBadge } from '@/components/portal/badges';
 /* React Compiler is not enabled here. Effects intentionally synchronise authentication, legacy links and document focus. */
 /* eslint-disable react/react-compiler */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AdminPracticeFeedback } from '@/features/practice-feedback';
 import Link from 'next/link';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import {
@@ -118,6 +119,7 @@ const operatorNav = [
   ['security', 'Account security', KeyRound],
 ] as const;
 const adminNav = [
+  ['practice-feedback', 'Practice feedback', ShieldCheck],
   ['today', 'Admin overview', LayoutDashboard],
   ['accounts', 'Accounts & enrolments', Users],
   ['community-reports', 'Community reports', ShieldCheck],
@@ -386,14 +388,10 @@ export function Portal() {
     try {
       await api('auth/login', { username, password });
       await clearPrivateQueryState();
+      const next = await getState();
+      queryClient.setQueryData(queryKeys.auth.state, next);
       setSignedOut(false);
       setSessionExpiryMessage('');
-      const loginState = await authQuery.refetch();
-      if (!loginState.data)
-        throw (
-          loginState.error ?? new Error('AKURU could not load your account.')
-        );
-      const next = loginState.data;
       const nextRole = next.user.role as PortalRole;
       const destination = loginDestination.current;
       const intended =
@@ -829,6 +827,8 @@ export function Portal() {
               search={location.search}
               navigate={navigateTo}
             />
+          ) : view === 'practice-feedback' && admin ? (
+            <AdminPracticeFeedback />
           ) : view === 'community-reports' && admin ? (
             <CommunityModeration actorRef={data.user.id} />
           ) : admin ? (

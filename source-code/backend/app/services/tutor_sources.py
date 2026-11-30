@@ -32,7 +32,7 @@ def _chunk_id(citation_ref: str) -> uuid.UUID:
 
 
 def _session(db: Session, settings: Settings, principal: Principal, session_ref: str) -> TutorSession:
-    row = tutor_sessions._owned_session(db, principal.user.id, session_ref)
+    row = tutor_sessions._owned_session(db, principal.user.id, session_ref, channel=("chat", "practice_tutor"))
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TOOLS,
                          row.subject_id, "tutor_sources", topic_id=row.active_topic_id)
     if row.status != "active":
@@ -253,7 +253,7 @@ def get_citation(db: Session, settings: Settings, principal: Principal, session_
 def nearby_context(db: Session, settings: Settings, principal: Principal, session_ref: str,
                    citation_ref: str, radius: int) -> TutorCitationContextResponse:
     selected = get_citation(db, settings, principal, session_ref, citation_ref)
-    session = tutor_sessions._owned_session(db, principal.user.id, session_ref)
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, channel=("chat", "practice_tutor"))
     selected_chunk = db.get(RetrievalChunk, _chunk_id(citation_ref))
     chunks = db.scalars(select(RetrievalChunk).where(
         RetrievalChunk.status == "active", RetrievalChunk.source_type == "textbook_section",

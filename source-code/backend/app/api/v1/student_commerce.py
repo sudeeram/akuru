@@ -29,12 +29,13 @@ NAVIGATION_LINKS = ("progress", "plan", "subjects", "textbooks", "flashcards", "
 NAVIGATION_PREFIX = "navigation:"
 
 
-def _navigation(db: Session) -> dict[str, bool]:
+def _navigation(db: Session, category: str = "student") -> dict[str, bool]:
+    prefix = "navigation:premier:" if category == "premier" else NAVIGATION_PREFIX
     hidden = set(db.scalars(select(StudentFeatureAudience.feature).where(
-        StudentFeatureAudience.feature.in_([NAVIGATION_PREFIX + link for link in NAVIGATION_LINKS]),
+        StudentFeatureAudience.feature.in_([prefix + link for link in NAVIGATION_LINKS]),
         StudentFeatureAudience.audience == "premier",
     )))
-    return {link: NAVIGATION_PREFIX + link not in hidden for link in NAVIGATION_LINKS}
+    return {link: prefix + link not in hidden for link in NAVIGATION_LINKS}
 
 
 class Allocation(BaseModel):
@@ -125,8 +126,7 @@ def allocations(db: DB, principal: Staff, student: str | None = None,
 
 @router.get("/student/ai-coins")
 def wallet(db: DB, principal: Student):
-    navigation = (dict.fromkeys(NAVIGATION_LINKS, True)
-                  if student_rollout.is_premier(db, principal.user.id) else _navigation(db))
+    navigation = _navigation(db, "premier" if student_rollout.is_premier(db, principal.user.id) else "student")
     return {**student_coins.snapshot(db, principal.user.id),
             "navigation": navigation,
             "xp": guided_rewards.totals(db, [principal.user.id]).get(principal.user.id, 0),
@@ -138,9 +138,12 @@ def wallet(db: DB, principal: Student):
 def category(ref: str, payload: Category, db: DB, principal: AdminWrite):
     user = student_coins.student(db, ref)
     db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    db.get(StudentProfile, user.id, with_for_update=True)
     row = db.get(StudentRollout, user.id)
     if row:
         row.premier = payload.premier
+        if not payload.premier:
+            row.practice_feedback = False
     else:
         db.add(StudentRollout(student_id=user.id, premier=payload.premier))
     db.add(AuditEvent(actor_id=principal.user.id, action="student.category_updated",
@@ -170,21 +173,22 @@ def set_audience(feature: str, payload: FeatureAudience, db: DB, principal: Admi
 
 
 @router.get("/admin/student-navigation")
-def get_navigation(db: DB, _: Admin) -> dict[str, bool]:
-    return _navigation(db)
+def get_navigation(db: DB, _: Admin, category: Literal["student", "premier"] = "student") -> dict[str, bool]:
+    return _navigation(db, category)
 
 
 @router.post("/admin/student-navigation/{link}", response_model=NavigationVisibility)
-def set_navigation(link: str, payload: NavigationVisibility, db: DB, principal: AdminWrite):
+def set_navigation(link: str, payload: NavigationVisibility, db: DB, principal: AdminWrite,
+                   category: Literal["student", "premier"] = "student"):
     if link not in NAVIGATION_LINKS:
         raise DomainError("navigation_link_not_configurable", "This navigation link cannot be configured.", 404)
     from sqlalchemy.dialects.postgresql import insert
 
     audience = "all" if payload.visible else "premier"
-    statement = insert(StudentFeatureAudience).values(feature=NAVIGATION_PREFIX + link, audience=audience)
+    statement = insert(StudentFeatureAudience).values(feature=("navigation:premier:" if category == "premier" else NAVIGATION_PREFIX) + link, audience=audience)
     db.execute(statement.on_conflict_do_update(index_elements=["feature"], set_={"audience": audience}))
     db.add(AuditEvent(actor_id=principal.user.id, action="student.navigation_updated",
-                      target_type="feature", target_id=link, event_data=payload.model_dump()))
+                      target_type="feature", target_id=link, event_data={**payload.model_dump(), "category": category}))
     db.commit()
     return payload
 

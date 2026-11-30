@@ -85,6 +85,11 @@ class GuidedPracticeHelp(BaseModel):
     guidance: str = Field(min_length=10, max_length=2200)
 
 
+class GuidedPracticeModelAnswer(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    answer: str | None = Field(min_length=1, max_length=2400)
+
+
 class GuidedPracticeCatalogItem(BaseModel):
     releaseId: uuid.UUID
     paperId: uuid.UUID

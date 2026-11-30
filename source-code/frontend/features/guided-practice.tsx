@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TutorMessageContent } from './tutor-chat-elements';
 import { Picker } from './shared';
+import { PracticeTutorDrawer } from './practice-tutor-drawer';
+import { PracticeFeedbackControl, usePracticeFeedbackAccess } from './practice-feedback';
 import { TutorQuestionSetCard } from './tutor-question-set-card';
 
 type Order = 'listed' | 'random' | 'marks-ascending' | 'marks-descending';
@@ -38,8 +40,8 @@ function PracticeStars({ average }: { average: number | null }) {
 }
 
 type QueuedQuestion = Pick<GuidedQuestion, 'releaseId' | 'marks'>;
-type PracticeResult = { label: string; paper: string; marks: number; score: number | null; xp: number; stars: number | null; status: string };
-type PracticeRun = { setRef: string; queue: QueuedQuestion[]; position: number; deadline: number; results?: PracticeResult[]; topics?: string[] };
+type PracticeResult = { setRef?: string; label: string; paper: string; marks: number; score: number | null; xp: number; stars: number | null; status: string };
+type PracticeRun = { setRef: string; queue: QueuedQuestion[]; position: number; deadline: number; pausedRemaining?: number; resumeOnAction?: boolean; results?: PracticeResult[]; topics?: string[] };
 
 function savePracticeRun(sessionRef: string, run: PracticeRun) {
   try {
@@ -52,7 +54,9 @@ function savePracticeRun(sessionRef: string, run: PracticeRun) {
 function restorePracticeRun(sessionRef: string, setRef: string): PracticeRun | undefined {
   try {
     const run = JSON.parse(sessionStorage.getItem(`akuru-practice-run:${sessionRef}`) ?? 'null');
-    if (run?.setRef === setRef && Number.isFinite(run.deadline) && Array.isArray(run.queue)
+    if (run?.setRef === setRef && Number.isFinite(run.deadline)
+      && (run.pausedRemaining === undefined || Number.isFinite(run.pausedRemaining) && run.pausedRemaining > 0)
+      && Array.isArray(run.queue)
       && Number.isInteger(run.position) && run.position >= 0 && run.position < run.queue.length
       && run.queue.every((item: QueuedQuestion) =>
         typeof item?.releaseId === 'string' && Number.isInteger(item?.marks) && item.marks > 0)) return run;
@@ -61,27 +65,34 @@ function restorePracticeRun(sessionRef: string, setRef: string): PracticeRun | u
   }
 }
 
-function PracticeCountdown({ deadline }: { deadline: number }) {
+function PracticeCountdown({ deadline, pausedRemaining, busy, toggle }: {
+  deadline: number; pausedRemaining?: number; busy: boolean; toggle: () => void;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (pausedRemaining !== undefined) return;
     const tick = () => setNow(Date.now());
     const interval = window.setInterval(tick, 1000);
     return () => window.clearInterval(interval);
-  }, []);
-  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000));
+  }, [pausedRemaining]);
+  const seconds = Math.max(0, Math.ceil((pausedRemaining ?? deadline - now) / 1000));
   const time = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
   return (
     <div className="practice-countdown" data-low={seconds <= 60}>
-      <span>Time left</span>
+      <span>{pausedRemaining === undefined ? 'Time left' : 'Timer paused'}</span>
       <strong role="timer" aria-label="Practice time remaining">{time}</strong>
+      {seconds > 0 && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={toggle}>
+        {pausedRemaining === undefined ? 'Pause timer' : 'Resume timer'}
+      </Button>}
       {seconds === 0 && <span role="status">Time’s up. Answer submission is closed.</span>}
     </div>
   );
 }
 
-export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?: string; notify: (message: string) => void }) {
+export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRef: string; requestedSubject?: string; notify: (message: string) => void }) {
   const queryClient = useQueryClient();
+  const canReport = usePracticeFeedbackAccess(actorRef);
   const [options, setOptions] = useState<TutorSessionOptions>();
   const [session, setSession] = useState<GuidedPracticeSession>();
   const [subjectId, setSubjectId] = useState('');
@@ -98,6 +109,8 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
   const [value, setValue] = useState<TutorQuestionSet>();
   const [queue, setQueue] = useState<QueuedQuestion[]>([]);
   const [deadline, setDeadline] = useState<number>();
+  const [pausedRemaining, setPausedRemaining] = useState<number>();
+  const [resumeOnAction, setResumeOnAction] = useState(false);
   const [position, setPosition] = useState(0);
   const [guidance, setGuidance] = useState<Record<string, string>>({});
   const [results, setResults] = useState<PracticeResult[]>([]);
@@ -127,6 +140,8 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
           if (!cancelled && current?.guidedPractice && current.status === 'active') {
             const run = restorePracticeRun(active.sessionRef, current.setRef);
             setDeadline(run?.deadline);
+            setPausedRemaining(run?.pausedRemaining);
+            setResumeOnAction(run?.resumeOnAction === true);
             setQueue(run?.queue ?? []);
             setPosition(run?.position ?? 0);
             setResults(run?.results ?? []);
@@ -208,6 +223,8 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
       setResults(priorResults);
       setFinished(false);
       setDeadline(runDeadline);
+      setPausedRemaining(undefined);
+      setResumeOnAction(false);
       setQueue(runQueue);
       setPosition(index);
       setGuidance({});
@@ -238,10 +255,41 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
     });
   }
 
+  function feedbackSaved(xp: number) {
+    if (xp) void queryClient.invalidateQueries({ queryKey: ['student-wallet'] });
+    notify(xp ? 'Thanks for your feedback! +10 XP' : 'Thanks for your feedback!');
+  }
+
+  function updateTimer(pause: boolean, automatic = false) {
+    if (!session || !value || deadline === undefined) return deadline;
+    const now = Date.now();
+    const remaining = pausedRemaining ?? deadline - now;
+    if (remaining <= 0 || pause && pausedRemaining !== undefined) return deadline;
+    const nextPaused = pause ? remaining : undefined;
+    const nextDeadline = pause ? deadline : now + remaining;
+    savePracticeRun(session.sessionRef, {
+      setRef: value.setRef, queue, position, deadline: nextDeadline,
+      pausedRemaining: nextPaused, resumeOnAction: pause && automatic, results, topics: runTopics,
+    });
+    setPausedRemaining(nextPaused);
+    setResumeOnAction(pause && automatic);
+    setDeadline(nextDeadline);
+    return nextDeadline;
+  }
+
+  function resumeFromInput() {
+    if (pausedRemaining !== undefined && resumeOnAction && !actionLock.current) updateTimer(false);
+  }
+
   function send(text: string, file?: File) {
     return run(async () => {
       if (!session || !value) return;
-      if ((file || text.startsWith('My answer:')) && deadline !== undefined && Date.now() >= deadline) {
+      let currentDeadline = deadline;
+      if (pausedRemaining !== undefined && text !== 'Stop practice') {
+        if (!resumeOnAction) throw new Error('Resume the timer to continue Practice.');
+        currentDeadline = updateTimer(false);
+      }
+      if ((file || text.startsWith('My answer:')) && currentDeadline !== undefined && Date.now() >= currentDeadline) {
         throw new Error('Time’s up. Answer submission is closed.');
       }
       const advance = text === 'Next question' || text === 'Skip question';
@@ -273,7 +321,7 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         const question = value.question;
         const collected = [...results];
         if (question) collected[position] = {
-          label: question.label, paper: question.sourceLabel, marks: question.marks,
+          setRef: value.setRef, label: question.label, paper: question.sourceLabel, marks: question.marks,
           score: value.feedback?.score ?? null, xp: value.reward?.xp ?? 0, stars: value.reward?.stars ?? null,
           status: text === 'Skip question' || value.itemStatus === 'skipped' ? 'Skipped'
             : value.itemStatus === 'revealed' ? 'Answer revealed' : 'Answered',
@@ -282,8 +330,8 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         if (nextItem) {
           try {
             const next = await startGuidedQuestion(session.sessionRef, nextItem.releaseId, crypto.randomUUID());
-            if (deadline !== undefined) savePracticeRun(session.sessionRef, {
-              setRef: next.setRef, queue, position: position + 1, deadline, results: collected, topics: runTopics,
+            if (currentDeadline !== undefined) savePracticeRun(session.sessionRef, {
+              setRef: next.setRef, queue, position: position + 1, deadline: currentDeadline, results: collected, topics: runTopics,
             });
             setPosition(position + 1);
             setGuidance({});
@@ -378,7 +426,9 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
     {active && value && <>
       <div className="practice-session-progress" ref={progressRef}>
         {queue.length > 0 && <output className="practice-result-count">Question {position + 1} of {queue.length} · {queueMarks} marks</output>}
-        {deadline !== undefined && <PracticeCountdown key={deadline} deadline={deadline} />}
+        {deadline !== undefined && <PracticeCountdown key={deadline} deadline={deadline} pausedRemaining={pausedRemaining} busy={busy} toggle={() => updateTimer(pausedRemaining === undefined)} />}
+        {value.question && <PracticeTutorDrawer key={value.setRef} setRef={value.setRef} busy={busy}
+          onOpen={() => updateTimer(true, true)} />}
       </div>
       <TutorQuestionSetCard key={value.setRef} value={value} busy={busy} send={send}
         nextLabel={queue[position + 1] ? 'Next question' : 'Complete practice'}
@@ -387,9 +437,12 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
             <summary>{label}</summary><TutorMessageContent content={content.replace(/^\*\*[^*]+\*\*\s*/, '')} />
           </details>)}
         </div>}
-        answerDeadline={deadline}
+        paused={pausedRemaining !== undefined && !resumeOnAction}
+        onAnswerChange={resumeFromInput}
+        answerDeadline={pausedRemaining === undefined ? deadline : undefined}
         allowWorkingUpload
         workingUrl={session && `/api/v1/${guidedSessionPath(session.sessionRef)}/question-set/${value.setRef}/working`} />
+      {canReport && value.question && <PracticeFeedbackControl key={value.setRef} setRef={value.setRef} saved={feedbackSaved} />}
     </>}
 
     {error && (active || finished) && <div role="alert" className="error">{error}</div>}
@@ -403,11 +456,12 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
       <p>{results.length} questions · {results.reduce((sum, item) => sum + (item.score ?? 0), 0)} / {results.reduce((sum, item) => sum + item.marks, 0)} marks earned · {results.reduce((sum, item) => sum + item.xp, 0)} XP</p>
       <div className="practice-question-table-wrap">
         <table className="admin-table practice-question-table" aria-label="Practice results">
-          <thead><tr><th>Question</th><th>Result</th><th>AI score</th><th>XP</th><th>Stars</th></tr></thead>
+          <thead><tr><th>Question</th><th>Result</th><th>AI score</th><th>XP</th><th>Stars</th>{canReport && <th>Feedback</th>}</tr></thead>
           <tbody>{results.map((item, index) => <tr key={index}>
             <th scope="row">{item.paper} · {item.label}</th><td>{item.status}</td>
             <td>{item.score == null ? `— / ${item.marks}` : `${item.score} / ${item.marks}`}</td>
             <td>{item.xp}</td><td><PracticeStars average={item.stars} /></td>
+            {canReport && <td>{item.setRef && <PracticeFeedbackControl setRef={item.setRef} saved={feedbackSaved} />}</td>}
           </tr>)}</tbody>
         </table>
       </div>

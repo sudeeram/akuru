@@ -159,6 +159,7 @@ export interface Schemas {
   "MediaResponse": { "id": string; "subjectId": string; "topicId": string; "sourceChunkId": string; "kind": string; "title": string; "altText": string; "prompt": string; "promptVersion": string; "parameters": { [key: string]: unknown; }; "sourceManifest": Array<{ [key: string]: unknown; }>; "provider": string; "model": string; "responseId": string | null; "contentType": string; "status": string; "reviewNotes": string; "createdAt": string; "reviewedAt": string | null; "contentUrl": string; };
   "MediaReview": { "decision": "published" | "rejected"; "notes": string; };
   "MediaSourceResponse": { "id": string; "subjectId": string; "topicRef": string; "topicCode": string; "topicTitle": string; "groupCode": string; "documentTitle": string; "page": number; "excerpt": string; };
+  "Message": { "message": string; "requestKey": string; };
   "MethodStep": { "operator": "divide" | "multiply"; "right": string; "leftValues"?: Array<string>; "allowAnyLeft"?: boolean; };
   "MonohybridFacts": { "kind": "monohybrid_cross"; "dominantAllele": string; "recessiveAllele": string; "parents": Array<string>; "dominantPhenotype": string; "recessivePhenotype": string; "target": "phenotype_ratio" | "dominant" | "recessive" | "male_dominant" | "male_recessive" | "female_dominant" | "female_recessive"; };
   "NavigationVisibility": { "visible": boolean; };
@@ -194,6 +195,9 @@ export interface Schemas {
   "PortalCatalogResponse": { "courseOnlyEnrolment"?: boolean; "courseSubjects"?: { [key: string]: Array<string>; }; "courses": Array<string>; "activeCourses": Array<string>; "grades": Array<string>; "terms": Array<string>; "kinds": Array<string>; "progressionPairs": Array<Schemas["ProgressionPairResponse"]>; };
   "PortalStateResponse": { "user": Schemas["UserResponse"]; "catalog": Schemas["PortalCatalogResponse"]; "accounts": Array<Schemas["AccountSummaryResponse"]>; "subjects": Array<Schemas["SubjectPresentationResponse"]>; "students": Array<Schemas["StudentResponse"]>; "drafts"?: { [key: string]: unknown; }; "questions"?: Array<{ [key: string]: unknown; }>; "attempts"?: Array<{ [key: string]: unknown; }>; "todayActivity"?: Schemas["StudentTodayActivityResponse"] | null; "assignments"?: Array<{ [key: string]: unknown; }>; "documents"?: Array<{ [key: string]: unknown; }>; "exams"?: Array<{ [key: string]: unknown; }>; "assessmentBlueprints"?: Array<{ [key: string]: unknown; }>; "officialPapers"?: Array<{ [key: string]: unknown; }>; "reviews"?: Array<{ [key: string]: unknown; }>; "plans"?: { [key: string]: unknown; }; "mastery"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; "masteryGroups"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; "recommendations"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; };
   "PotometerFacts": { "kind": "bubble_potometer"; "measurement": "water_uptake_proxy"; };
+  "PracticeFeedbackAccess": { "enabled": boolean; };
+  "PracticeFeedbackReview": { "status": "new" | "in_review" | "resolved"; "note"?: string; };
+  "PracticeFeedbackSubmission": { "setRef": string; "rating": number; "areas"?: Array<"question" | "visual" | "hint" | "method" | "answer" | "scoring" | "tutor" | "other">; "comment"?: string; "responseRef"?: string | null; };
   "PreparedReviewRequest": { "contentHash": string; "confirmWholeDocument": boolean; "decisions"?: { [key: string]: string; }; };
   "ProgressionPairResponse": { "grade": string; "term": string; };
   "ProgressionResponse": { "grade": string; "term": string; };
@@ -456,6 +460,13 @@ export interface ApiOperations {
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/visual-crops": { request: unknown; response: Array<Schemas["ReviewCropResponse"]> };
   "POST /api/v1/admin/official-paper-reviews/{paper_id}/visual-crops": { request: Schemas["CreateReviewCrop"]; response: Schemas["ReviewCropResponse"] };
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/worked-answer-capabilities": { request: unknown; response: unknown };
+  "GET /api/v1/admin/practice/feedback": { request: unknown; response: unknown };
+  "GET /api/v1/admin/practice/feedback/access/{account_ref}": { request: unknown; response: unknown };
+  "POST /api/v1/admin/practice/feedback/access/{account_ref}": { request: Schemas["PracticeFeedbackAccess"]; response: unknown };
+  "GET /api/v1/admin/practice/feedback/{report_id}": { request: unknown; response: unknown };
+  "PATCH /api/v1/admin/practice/feedback/{report_id}": { request: Schemas["PracticeFeedbackReview"]; response: unknown };
+  "GET /api/v1/admin/practice/feedback/{report_id}/assets/{asset_id}": { request: unknown; response: unknown };
+  "GET /api/v1/admin/practice/feedback/{report_id}/working": { request: unknown; response: unknown };
   "GET /api/v1/admin/student-feature-audiences": { request: unknown; response: unknown };
   "POST /api/v1/admin/student-feature-audiences/{feature}": { request: Schemas["FeatureAudience"]; response: unknown };
   "GET /api/v1/admin/student-navigation": { request: unknown; response: { [key: string]: boolean; } };
@@ -595,6 +606,11 @@ export interface ApiOperations {
   "POST /api/v1/plans/items/{item_id}/complete": { request: unknown; response: Schemas["StudyPlanResponse"] };
   "GET /api/v1/plans/students/{student_id}": { request: unknown; response: Schemas["StudyPlanResponse"] };
   "GET /api/v1/plans/students/{student_id}/history": { request: unknown; response: Schemas["PlanHistoryResponse"] };
+  "POST /api/v1/practice/feedback": { request: Schemas["PracticeFeedbackSubmission"]; response: unknown };
+  "GET /api/v1/practice/feedback/access": { request: unknown; response: Schemas["PracticeFeedbackAccess"] };
+  "GET /api/v1/practice/feedback/{set_ref}": { request: unknown; response: unknown };
+  "GET /api/v1/practice/tutor/{set_ref}": { request: unknown; response: unknown };
+  "POST /api/v1/practice/tutor/{set_ref}/turns": { request: Schemas["Message"]; response: Schemas["TutorAgentTurnResponse"] };
   "GET /api/v1/questions/papers/{paper_id}/topic-mappings": { request: unknown; response: Schemas["TopicPaperMappingResponse"] };
   "POST /api/v1/questions/{question_id}/topic-mapping": { request: Schemas["SaveTopicMappingsRequest"]; response: Schemas["TopicQuestionMappingResponse"] };
   "POST /api/v1/questions/{question_id}/topic-mapping/publish": { request: unknown; response: Schemas["TopicQuestionMappingResponse"] };

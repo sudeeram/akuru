@@ -84,9 +84,9 @@ def options(db: Session, student_id: uuid.UUID, settings: Settings | None = None
     )
 
 
-def _owned_session(db: Session, student_id: uuid.UUID, session_ref: str, *, lock: bool = False, channel: str = "chat") -> TutorSession:
+def _owned_session(db: Session, student_id: uuid.UUID, session_ref: str, *, lock: bool = False, channel: str | tuple[str, ...] = "chat") -> TutorSession:
     query = select(TutorSession).where(
-        TutorSession.public_ref == session_ref, TutorSession.student_id == student_id, TutorSession.channel == channel,
+        TutorSession.public_ref == session_ref, TutorSession.student_id == student_id, TutorSession.channel.in_((channel,) if isinstance(channel, str) else channel),
     )
     row = db.scalar(query.with_for_update() if lock else query)
     if not row:

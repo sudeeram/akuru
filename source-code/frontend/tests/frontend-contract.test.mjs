@@ -673,13 +673,14 @@ test('realtime voice uses ephemeral WebRTC credentials, captions, recovery and a
 });
 
 test('tutor visuals distinguish evidence from explanations and remain accessible', () => {
-  assert.match(tutorSessions, /OFFICIAL SOURCE/);
-  assert.match(tutorSessions, /EXPLANATORY AID/);
-  assert.match(tutorSessions, /Text alternative:/);
-  assert.match(tutorSessions, /does not replace the official source/);
-  assert.match(tutorSessions, /<Equation value=\{visual\.equation\}/);
-  assert.match(tutorSessions, /<LearningImage/);
-  assert.match(tutorSessions, /Asset provenance/);
+  const tutorVisualAid = readFileSync(new URL('../features/tutor-visual-aid.tsx', import.meta.url), 'utf8');
+  assert.match(tutorVisualAid, /OFFICIAL SOURCE/);
+  assert.match(tutorVisualAid, /EXPLANATORY AID/);
+  assert.match(tutorVisualAid, /Text alternative:/);
+  assert.match(tutorVisualAid, /does not replace the official source/);
+  assert.match(tutorVisualAid, /<Equation value=\{visual\.equation\}/);
+  assert.match(tutorVisualAid, /<LearningImage/);
+  assert.match(tutorVisualAid, /Asset provenance/);
   assert.match(learningMedia, /Enlarge diagram/);
   assert.match(learningMedia, /Dialog open=\{open\}/);
   assert.match(learningMedia, /Open original size in a new tab/);

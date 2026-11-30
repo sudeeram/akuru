@@ -180,9 +180,9 @@ def _build(db: Session, student_id: uuid.UUID, session: TutorSession,
         topics=topics, evidence=evidence, providerContext=provider)
 
 
-def build_and_log(db: Session, settings: Settings, principal: Principal, session_ref: str, request_key: str):
+def build_and_log(db: Session, settings: Settings, principal: Principal, session_ref: str, request_key: str, *, channel="chat"):
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TEXT)
-    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True)
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True, channel=channel)
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TOOLS,
                          session.subject_id, "tutor_learner_context", topic_id=session.active_topic_id)
     if session.status != "active":

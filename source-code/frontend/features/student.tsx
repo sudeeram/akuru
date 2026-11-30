@@ -271,7 +271,7 @@ export function Practice(p: PracticeProps) {
           This assignment link is unavailable. You can still choose released questions in Guided Tutor.
         </p>
       )}
-      <GuidedPractice key={p.child.id} requestedSubject={p.requestedSubject} notify={p.notify} />
+      <GuidedPractice key={p.child.id} requestedSubject={p.requestedSubject} actorRef={p.child.id} notify={p.notify} />
     </>
   );
 }

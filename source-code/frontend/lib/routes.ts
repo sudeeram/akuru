@@ -6,6 +6,7 @@ const roleViews: Record<PortalRole, Record<string, string>> = {
   admin: {
     today: '/admin',
     accounts: '/admin/accounts',
+    'practice-feedback': '/admin/practice-feedback',
     'community-reports': '/admin/community-reports',
     library: '/admin/exam-documents',
     units: '/admin/textbooks',
@@ -161,6 +162,7 @@ const titles: Record<string, string> = {
   accounts: 'Accounts & enrolments',
   community: 'Community',
   'community-reports': 'Community reports',
+  'practice-feedback': 'Practice feedback',
   library: 'Exam Documents',
   units: 'Textbooks',
   coverage: 'Grade & term coverage',

@@ -32,3 +32,11 @@ api_router.include_router(community.router)
 from app.api.v1 import developer_reviews, student_commerce
 api_router.include_router(developer_reviews.router)
 api_router.include_router(student_commerce.router)
+
+from app.api.v1 import practice_feedback
+
+api_router.include_router(practice_feedback.router)
+
+from app.api.v1 import practice_tutor
+
+api_router.include_router(practice_tutor.router)

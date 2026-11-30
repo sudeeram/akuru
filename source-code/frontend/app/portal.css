@@ -2156,3 +2156,45 @@
   from { transform: translateX(0); }
   to { transform: translateX(200%); }
 }
+
+.practice-feedback-control {
+  margin-block: .65rem;
+}
+
+.practice-feedback-control fieldset {
+  border: 0;
+  padding: .5rem 0;
+}
+
+.practice-feedback-faces,
+.practice-feedback-areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem .8rem;
+  margin-block: .5rem;
+}
+
+.practice-feedback-faces label {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  padding: .4rem;
+  border: 1px solid currentColor;
+  border-radius: .45rem;
+  cursor: pointer;
+}
+
+.practice-feedback-faces label:has(input:checked) {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.practice-feedback-faces span {
+  font-size: 1.35rem;
+}
+
+.practice-feedback-visual {
+  max-width: min(100%, 34rem);
+  height: auto;
+}

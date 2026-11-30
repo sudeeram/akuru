@@ -16,6 +16,7 @@ from app.models import (
     AssessmentWorkingFile,
     AuditEvent,
     EducationalMedia,
+    PracticeFeedback,
     TutorSession,
     TutorTurn,
 )
@@ -31,6 +32,7 @@ def purge(*, student_id: uuid.UUID | None = None, dry_run: bool = True) -> dict[
         "resultsRedacted": 0,
         "tutorTurnsRedacted": 0,
         "mediaDeleted": 0,
+        "practiceFeedbackRedacted": 0,
         "auditDeleted": 0,
     }
     with SessionLocal() as db:
@@ -62,7 +64,15 @@ def purge(*, student_id: uuid.UUID | None = None, dry_run: bool = True) -> dict[
         counts["mediaDeleted"] = len(media)
         if student_id is None:
             counts["auditDeleted"] = db.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.created_at < now - timedelta(days=settings.audit_retention_days))) or 0
+        feedback = []
+        if student_id:
+            feedback = list(db.scalars(select(PracticeFeedback).where(
+                PracticeFeedback.student_id == student_id, PracticeFeedback.context["redacted"].as_string().is_(None))))
+            counts["practiceFeedbackRedacted"] = len(feedback)
         if dry_run: return counts
+        for row in feedback:
+            row.context = {"redacted": "true"}
+            row.areas, row.comment, row.note, row.response_ref = [], "", "", None
         for row in working:
             storage.delete(row.object_key)
             db.execute(update(AssessmentAnswer).where(AssessmentAnswer.file_id == str(row.id)).values(file_id=None))

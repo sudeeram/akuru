@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '@/api';
 import { Switch } from '@/components/ui/switch';
@@ -10,14 +11,15 @@ const groups = [
 
 export function StudentNavigationSettings({ actor }: { actor: string }) {
   const client = useQueryClient();
-  const queryKey = ['admin-student-navigation', actor];
+  const [category, setCategory] = useState('student');
+  const queryKey = ['admin-student-navigation', actor, category];
   const settings = useQuery({
     queryKey,
-    queryFn: () => api<Record<string, boolean>>('admin/student-navigation'),
+    queryFn: () => api<Record<string, boolean>>(`admin/student-navigation?category=${category}`),
   });
   const save = useMutation({
     mutationFn: ({ link, visible }: { link: string; visible: boolean }) =>
-      api<{ visible: boolean }>(`admin/student-navigation/${link}`, { visible }),
+      api<{ visible: boolean }>(`admin/student-navigation/${link}?category=${category}`, { visible }),
     onSuccess: (result, { link }) => {
       client.setQueryData<Record<string, boolean>>(queryKey, current => ({ ...current, [link]: result.visible }));
       return client.invalidateQueries({ queryKey });
@@ -27,8 +29,13 @@ export function StudentNavigationSettings({ actor }: { actor: string }) {
   return <section className="panel student-navigation-settings" aria-labelledby="student-navigation-heading">
     <header>
       <h2 id="student-navigation-heading">Student navigation</h2>
-      <p>Choose which links regular Students see in their menu. Premier Students see every link, and saved links continue to work.</p>
+      <p>Choose which links each student category sees in its menu. Saved links continue to work.</p>
     </header>
+    <label>Student category
+      <select value={category} disabled={save.isPending} onChange={event => setCategory(event.target.value)}>
+        <option value="student">Students</option><option value="premier">Premier Students</option>
+      </select>
+    </label>
     {settings.isPending && <output>Loading navigation settings…</output>}
     {settings.error && <p className="error" role="alert">{errorMessage(settings.error)}</p>}
     {settings.data && <div className="student-navigation-groups">

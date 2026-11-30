@@ -59,6 +59,7 @@ class StudentRollout(Base):
     __tablename__ = "student_rollouts"
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="CASCADE"), primary_key=True)
     premier: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    practice_feedback: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
 
 
 class StudentFeatureAudience(Base):
@@ -336,11 +337,11 @@ class TutorSession(Base):
         CheckConstraint("chat_scope IN ('topic','subject')", name="ck_tutor_session_chat_scope"),
         CheckConstraint("mode = 'practice'", name="ck_tutor_session_mode"),
         CheckConstraint("status IN ('active','ended')", name="ck_tutor_session_status"),
-        CheckConstraint("channel IN ('chat','guided')", name="ck_tutor_session_channel"),
+        CheckConstraint("channel IN ('chat','guided','practice_tutor')", name="ck_tutor_session_channel"),
         CheckConstraint("channel <> 'chat' OR current_profile_version_id IS NOT NULL", name="ck_chat_session_profile"),
         UniqueConstraint("student_id", "channel", "start_request_key", name="uq_tutor_session_channel_request"),
         Index("uq_active_tutor_session_per_channel", "student_id", "channel", unique=True,
-              postgresql_where=text("status = 'active'")),
+              postgresql_where=text("status = 'active' AND channel <> 'practice_tutor'")),
     )
 
 
@@ -2028,4 +2029,31 @@ class GuidedPracticeAttempt(Base):
         CheckConstraint("(score IS NULL AND half_stars IS NULL) OR (score IS NOT NULL AND half_stars IS NOT NULL AND half_stars BETWEEN 0 AND 10)", name="ck_guided_attempt_stars"),
         CheckConstraint("xp >= 10 AND (xp <= 100 OR xp <= 10 + 20 * maximum) AND xp % 10 = 0",
                         name="ck_guided_attempt_xp"),
+    )
+
+
+class PracticeFeedback(Base):
+    __tablename__ = "practice_feedback"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="CASCADE"))
+    set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tutor_question_sets.id", ondelete="CASCADE"), unique=True)
+    question_id: Mapped[uuid.UUID]
+    part_label: Mapped[str] = mapped_column(String(40))
+    release_id: Mapped[uuid.UUID]
+    rating: Mapped[int] = mapped_column(Integer)
+    areas: Mapped[list] = mapped_column(JSON)
+    comment: Mapped[str] = mapped_column(Text)
+    response_ref: Mapped[str | None] = mapped_column(String(48))
+    context: Mapped[dict] = mapped_column(JSON)
+    xp_awarded: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="new")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    __table_args__ = (
+        CheckConstraint("rating BETWEEN 1 AND 5", name="ck_practice_feedback_rating"),
+        CheckConstraint("status IN ('new','in_review','resolved')", name="ck_practice_feedback_status"),
+        Index("ix_practice_feedback_queue", "status", "created_at"),
+        Index("uq_practice_feedback_xp", "student_id", "question_id", "part_label", unique=True,
+              postgresql_where=text("xp_awarded")),
     )
