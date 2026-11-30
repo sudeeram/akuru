@@ -211,6 +211,7 @@ def costs(db: DB, _: Admin, student: str | None = None, feature: str | None = No
         ledger = ledger.where(StudentCoinEvent.created_at < until)
     entries = list(db.scalars(ledger))
     debits = {(entry.student_id, entry.operation): -entry.coins for entry in entries if entry.kind == "debit"}
+    debit_entries = {(entry.student_id, entry.operation): entry for entry in entries if entry.kind == "debit"}
     reconciled, uncharged, unknown = Decimal(0), Decimal(0), 0
     estimates_by_operation = defaultdict(Decimal)
     unpriced_operations = set()
@@ -237,6 +238,9 @@ def costs(db: DB, _: Admin, student: str | None = None, feature: str | None = No
     partially_priced = Decimal(0)
     usd_by_student = defaultdict(Decimal)
     coins_by_student = defaultdict(int)
+    projected_text_coins = defaultdict(int)
+    projected_text_usd = defaultdict(Decimal)
+    text_rate = student_coins.UNITS_PER_COIN["text"]
     for operation, usd in estimates_by_operation.items():
         if operation in unpriced_operations:
             partially_priced += usd
@@ -244,6 +248,13 @@ def costs(db: DB, _: Admin, student: str | None = None, feature: str | None = No
         learner_id, _ = operation
         usd_by_student[learner_id] += usd
         coins_by_student[learner_id] += debits[operation]
+        detail = debit_entries[operation].detail
+        units = detail.get("units")
+        if detail.get("dimension") == "text" and type(units) is int and units > 0:
+            projected_text_coins[learner_id] += (units + text_rate - 1) // text_rate
+            projected_text_usd[learner_id] += usd
+    def projected_rate(coins, usd):
+        return str(usd * 10_000 / coins) if coins else None
     reconciled = sum(usd_by_student.values(), Decimal(0))
     attributed_coins = sum(coins_by_student.values())
     learners = select(User).where(User.role == "student").order_by(User.display_name, User.public_ref)
@@ -252,6 +263,7 @@ def costs(db: DB, _: Admin, student: str | None = None, feature: str | None = No
     per_student = [
         {"studentRef": learner.public_ref, "name": learner.display_name,
          "attributedCoins": coins_by_student[learner.id], "attributedUsd": str(usd_by_student[learner.id]),
+         "projectedTextUsdPer10000Coins": projected_rate(projected_text_coins[learner.id], projected_text_usd[learner.id]),
          "usdPer100Coins": str(usd_by_student[learner.id] * 100 / coins_by_student[learner.id])
                            if coins_by_student[learner.id] else None}
         for learner in db.scalars(learners)
@@ -263,4 +275,6 @@ def costs(db: DB, _: Admin, student: str | None = None, feature: str | None = No
             "attributedCoins": attributed_coins, "attributedUsd": str(reconciled), "unchargedUsd": str(uncharged),
             "partiallyPricedUsd": str(partially_priced),
             "usdPer100Coins": str(reconciled * 100 / attributed_coins) if attributed_coins else None,
+            "textTokensPerCoin": text_rate,
+            "projectedTextUsdPer10000Coins": projected_rate(sum(projected_text_coins.values()), sum(projected_text_usd.values(), Decimal(0))),
             "perStudent": per_student}

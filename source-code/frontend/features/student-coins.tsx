@@ -174,6 +174,8 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
     queryKey: [...key, 'costs', costFilters],
     queryFn: () => api<{
       usdPer100Coins: string | null;
+      textTokensPerCoin?: number;
+      projectedTextUsdPer10000Coins?: string | null;
       attributedCoins: number;
       unknownEstimates: number;
       allocated: number;
@@ -190,6 +192,7 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
       perStudent: {
         studentRef: string;
         name: string;
+        projectedTextUsdPer10000Coins?: string | null;
         attributedCoins: number;
         usdPer100Coins: string | null;
       }[];
@@ -455,21 +458,23 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
           <button>Apply filters</button>
         </form>
         {costs.data && <>
-          <p>The overall average is weighted by the coins charged for usage with a recorded cost.</p>
+          <p>The overall average is weighted by the coins charged for usage with a recorded cost. The text projection applies the current rate to recorded token counts while keeping historical charges intact.</p>
           <div className="admin-table-wrap">
             <table className="admin-table">
               <caption>Estimated API cost per 10,000 AI Coins</caption>
-              <thead><tr><th scope="col">Student</th><th scope="col">Coins with a cost estimate</th><th scope="col">USD per 10,000 coins</th></tr></thead>
+              <thead><tr><th scope="col">Student</th><th scope="col">Coins with a cost estimate</th><th scope="col">USD per 10,000 coins</th>{costs.data.textTokensPerCoin && <th scope="col">Projected text cost at {costs.data.textTokensPerCoin} tokens per coin</th>}</tr></thead>
               <tbody>
                 <tr>
                   <th scope="row">All students</th>
                   <td>{costs.data.attributedCoins.toLocaleString()}</td>
                   <td>{formatCoinCost(costs.data.usdPer100Coins, 100)}</td>
+                  {costs.data.textTokensPerCoin && <td>{formatCoinCost(costs.data.projectedTextUsdPer10000Coins ?? null)}</td>}
                 </tr>
                 {(costs.data.perStudent ?? []).map((student) => <tr key={student.studentRef}>
                   <th scope="row">{student.name}</th>
                   <td>{student.attributedCoins.toLocaleString()}</td>
                   <td>{formatCoinCost(student.usdPer100Coins, 100)}</td>
+                  {costs.data.textTokensPerCoin && <td>{formatCoinCost(student.projectedTextUsdPer10000Coins ?? null)}</td>}
                 </tr>)}
               </tbody>
             </table>

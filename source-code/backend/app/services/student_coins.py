@@ -10,8 +10,8 @@ from sqlalchemy.orm import aliased
 from app.errors import DomainError
 from app.models import AIInvocation, StudentCoinEvent, StudentCoinWallet, StudentProfile, User
 
-RATE_VERSION = 'local-v1'
-UNITS_PER_COIN = {'text': 1000, 'voice': 60}
+RATE_VERSION = 'local-v2'
+UNITS_PER_COIN = {'text': 10, 'voice': 60}
 
 
 def student(db, reference):
