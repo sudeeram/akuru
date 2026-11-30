@@ -131,6 +131,8 @@ export interface Schemas {
   "GroupSaveRequest": { "code": string; "title": string; "summary"?: string; "sequence": number; };
   "GuidedAttemptReward": { "stars": number | null; "xp": number; };
   "GuidedPracticeCatalogItem": { "releaseId": string; "paperId": string; "paperTitle": string; "questionLabel": string; "marks": number; "topicRefs": Array<string>; "attemptCount"?: number; "averageStars"?: number | null; };
+  "GuidedPracticeSessionResponse": { "sessionRef": string; "subjectId": string; };
+  "GuidedPracticeSessionStart": { "subjectId": string; "requestKey": string; };
   "GuidedPracticeStart": { "releaseId": string; "requestKey": string; };
   "GuidedWorkingSubmission": { "requestKey": string; "answer"?: string; "filename": string; "contentType": "image/png" | "image/jpeg" | "application/pdf"; "fileBase64": string; };
   "HintInteractionRequest": { "idempotencyKey": string; };
@@ -326,7 +328,7 @@ export interface Schemas {
   "TripleLineFacts": { "kind": "triple_line_graph"; "xAxis": Schemas["PlotAxis"]; "yAxis": Schemas["PlotAxis"]; "labelA": string; "labelB": string; "points": Array<Schemas["TriplePoint"]>; "labelC": string; };
   "TriplePoint": { "x": number; "yA": number; "yB": number; "yC": number; };
   "TutorAdminPresetsResponse": { "avatars": Array<Schemas["TutorAvatarResponse"]>; "voices": Array<Schemas["TutorVoiceResponse"]>; };
-  "TutorAgentTurnRequest": { "message": string; "teachingMode"?: "explanation" | "questions" | "guided_practice" | "socratic_practice" | "revision" | "exam_technique" | "french_conversation" | "auto"; "requestKey": string; "guidedSetRef"?: string | null; };
+  "TutorAgentTurnRequest": { "message": string; "teachingMode"?: "explanation" | "questions" | "guided_practice" | "socratic_practice" | "revision" | "exam_technique" | "french_conversation" | "auto"; "requestKey": string; "guidedSetRef"?: string | null; "completeGuidedRun"?: boolean; };
   "TutorAgentTurnResponse": { "practiceSet"?: Schemas["TutorQuestionSetState"] | null; "topicMatches"?: Array<Schemas["TutorTopicMatch"]>; "answerBasis"?: "grounded" | "supplementary" | "mixed" | "clarification" | "outside_scope" | "uncertain" | null; "teachingSections"?: Array<Schemas["TutorTeachingSection"]>; "retrievalProvenance"?: { [key: string]: unknown; }; "pastPaper"?: Schemas["PastPaperChatState"] | null; "operationRef": string; "turnRef": string; "content": string; "teachingMode": "explanation" | "questions" | "guided_practice" | "socratic_practice" | "revision" | "exam_technique" | "french_conversation"; "citations"?: Array<Schemas["TutorCitation"]>; "followUpChoices"?: Array<string>; "toolResults"?: Array<Schemas["TutorToolResult"]>; "visuals"?: Array<Schemas["TutorVisual"]>; "proposedSignals"?: Array<Schemas["TutorSignalProposal"]>; "provider": string; "model": string; "promptName": string; "promptVersion": string; };
   "TutorAvatarResponse": { "code": string; "name": string; "description": string; "imagePath": string; "presentation": "masculine" | "feminine" | "neutral"; "enabled"?: boolean | null; "sortOrder"?: number | null; };
   "TutorCapabilitiesResponse": { "textEnabled": boolean; "voiceEnabled": boolean; "toolsEnabled": boolean; "blockedReason"?: string | null; };
@@ -520,6 +522,7 @@ export interface ApiOperations {
   "GET /api/v1/catalog": { request: unknown; response: Schemas["CatalogResponse"] };
   "GET /api/v1/community/blocks": { request: unknown; response: Schemas["CommunityPage"] };
   "GET /api/v1/community/feed": { request: unknown; response: Schemas["CommunityFeed"] };
+  "POST /api/v1/community/feed/read": { request: unknown; response: Schemas["CommunityResult"] };
   "GET /api/v1/community/members": { request: unknown; response: Schemas["CommunityPage"] };
   "GET /api/v1/community/members/{ref}": { request: unknown; response: Schemas["CommunityMember"] };
   "POST /api/v1/community/members/{ref}/block": { request: unknown; response: Schemas["CommunityResult"] };
@@ -528,6 +531,8 @@ export interface ApiOperations {
   "DELETE /api/v1/community/members/{ref}/follow": { request: unknown; response: Schemas["CommunityResult"] };
   "POST /api/v1/community/members/{ref}/report": { request: Schemas["ReportDraft"]; response: Schemas["CommunityResult"] };
   "PATCH /api/v1/community/notifications/{ref}": { request: Schemas["NoticeRead"]; response: Schemas["CommunityResult"] };
+  "GET /api/v1/community/practice-feed": { request: unknown; response: unknown };
+  "PATCH /api/v1/community/practice-feed/{ref}/heart": { request: Schemas["NoticeRead"]; response: Schemas["CommunityResult"] };
   "GET /api/v1/community/reports": { request: unknown; response: Schemas["CommunityReports"] };
   "PATCH /api/v1/community/reports/{ref}": { request: Schemas["ReportDecision"]; response: Schemas["CommunityResult"] };
   "GET /api/v1/community/settings": { request: unknown; response: Schemas["CommunitySettings"] };
@@ -632,6 +637,14 @@ export interface ApiOperations {
   "POST /api/v1/tutoring/admin/voices/{code}": { request: Schemas["TutorPresetUpdate"]; response: Schemas["TutorAdminPresetsResponse"] };
   "GET /api/v1/tutoring/capabilities": { request: unknown; response: Schemas["TutorCapabilitiesResponse"] };
   "GET /api/v1/tutoring/guided-practice/catalog": { request: unknown; response: Array<Schemas["GuidedPracticeCatalogItem"]> };
+  "GET /api/v1/tutoring/guided-practice/session": { request: unknown; response: Schemas["GuidedPracticeSessionResponse"] | null };
+  "POST /api/v1/tutoring/guided-practice/session": { request: Schemas["GuidedPracticeSessionStart"]; response: Schemas["GuidedPracticeSessionResponse"] };
+  "POST /api/v1/tutoring/guided-practice/sessions/{session_ref}/agent-turns": { request: Schemas["TutorAgentTurnRequest"]; response: Schemas["TutorAgentTurnResponse"] };
+  "GET /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set": { request: unknown; response: Schemas["TutorQuestionSetState"] | null };
+  "POST /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set": { request: Schemas["GuidedPracticeStart"]; response: Schemas["TutorQuestionSetState"] };
+  "GET /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/assets/{asset_id}": { request: unknown; response: unknown };
+  "POST /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/{set_ref}/answer-with-working": { request: Schemas["GuidedWorkingSubmission"]; response: Schemas["TutorAgentTurnResponse"] };
+  "GET /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/{set_ref}/working": { request: unknown; response: unknown };
   "GET /api/v1/tutoring/history/safety-events": { request: unknown; response: Schemas["SafetyEventListResponse"] };
   "GET /api/v1/tutoring/history/summaries": { request: unknown; response: Schemas["TutorSummaryListResponse"] };
   "GET /api/v1/tutoring/options": { request: unknown; response: Schemas["TutorOptionsResponse"] };
@@ -649,9 +662,6 @@ export interface ApiOperations {
   "POST /api/v1/tutoring/sessions/{session_ref}/agent-turns": { request: Schemas["TutorAgentTurnRequest"]; response: Schemas["TutorAgentTurnResponse"] };
   "GET /api/v1/tutoring/sessions/{session_ref}/approved-visuals/{asset_id}": { request: unknown; response: unknown };
   "POST /api/v1/tutoring/sessions/{session_ref}/end": { request: Schemas["TutorEndSessionRequest"]; response: Schemas["TutorSessionResponse"] };
-  "POST /api/v1/tutoring/sessions/{session_ref}/guided-practice": { request: Schemas["GuidedPracticeStart"]; response: Schemas["TutorQuestionSetState"] };
-  "POST /api/v1/tutoring/sessions/{session_ref}/guided-practice/{set_ref}/answer-with-working": { request: Schemas["GuidedWorkingSubmission"]; response: Schemas["TutorAgentTurnResponse"] };
-  "GET /api/v1/tutoring/sessions/{session_ref}/guided-practice/{set_ref}/working": { request: unknown; response: unknown };
   "POST /api/v1/tutoring/sessions/{session_ref}/learner-context": { request: Schemas["LearnerContextRequest"]; response: Schemas["LearnerContextResponse"] };
   "GET /api/v1/tutoring/sessions/{session_ref}/media/{media_id}": { request: unknown; response: unknown };
   "POST /api/v1/tutoring/sessions/{session_ref}/next-topic": { request: Schemas["NextTopicRequest"]; response: Schemas["NextTopicResponse"] };

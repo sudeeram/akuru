@@ -2,7 +2,8 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, exists, func, or_, select
+from sqlalchemy import and_, delete, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.services import course_enrolment
@@ -118,10 +119,10 @@ def blocked_clause(actor, target):
         and_(Block.blocked_id == actor, Block.blocker_id == target))))
 
 
-def visible_query(actor):
+def visible_query(actor, *, include_self=False):
     return select(Profile).join(User, User.id == Profile.student_id).where(
         User.is_active.is_(True), User.role == 'student', Profile.enabled.is_(True),
-        Profile.name_change_required.is_(False), Profile.student_id != actor,
+        Profile.name_change_required.is_(False), True if include_self else Profile.student_id != actor,
         ~blocked_clause(actor, Profile.student_id))
 
 
@@ -336,3 +337,64 @@ def review_report(db, actor, ref, action):
     audit(db, actor, 'community.report.'+action, ref)
     db.commit()
     return {'ok':True}
+
+
+def practice_feed_query(actor):
+    from app.models import TutorQuestionSet as Set, TutorSession
+    return (select(Set, Subject.name).join(TutorSession, TutorSession.id == Set.session_id)
+        .join(Subject, Subject.id == TutorSession.subject_id)
+        .where(Set.status == "completed", TutorSession.channel == "guided",
+            Set.provenance["sharedCompletionAt"].as_string().is_not(None),
+            Set.student_id.in_(visible_query(actor, include_self=True).with_only_columns(Profile.student_id)),
+            or_(Set.student_id == actor, exists(select(Follow.follower_id).where(
+                Follow.follower_id == actor, Follow.followed_id == Set.student_id)))))
+
+
+def practice_feed(db, actor, page):
+    me = own(db, actor)
+    if not me or not me.enabled or me.name_change_required:
+        return {"posts": [], "hasMore": False}
+    from app.models import TutorQuestionSet as Set, CommunityPracticeHeart as Heart
+    rows = db.execute(practice_feed_query(actor).order_by(
+        Set.provenance["sharedCompletionAt"].as_string().desc(), Set.id)
+        .offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE + 1)).all()
+    result = []
+    for item, subject in rows[:PAGE_SIZE]:
+        eligible = visible_query(actor, include_self=True).where(exists(select(Heart.set_id).where(
+            Heart.set_id == item.id, Heart.student_id == Profile.student_id)),
+            ~blocked_clause(item.student_id, Profile.student_id),
+            or_(Profile.student_id == item.student_id, exists(select(Follow.follower_id).where(
+                Follow.follower_id == Profile.student_id, Follow.followed_id == item.student_id))))
+        reactors = db.scalars(eligible.order_by(Profile.public_name)).all()
+        result.append({"ref": item.public_ref, "author": db.get(Profile, item.student_id).public_name,
+            "subject": subject, "createdAt": item.provenance["sharedCompletionAt"],
+            "hearted": any(person.student_id == actor for person in reactors),
+            "reactors": [person.public_name for person in reactors]})
+    return {"posts": result, "hasMore": len(rows) > PAGE_SIZE}
+
+
+def practice_heart(db, actor, ref, enabled):
+    from app.models import TutorQuestionSet as Set, CommunityPracticeHeart as Heart
+    own(db, actor, participating=True)
+    item = db.execute(practice_feed_query(actor).where(Set.public_ref == ref)).first()
+    if item is None:
+        raise HTTPException(404, "Practice post is unavailable.")
+    post, _ = item
+    lock(db, actor, post.student_id)
+    me = own(db, actor, participating=True)
+    if db.execute(practice_feed_query(actor).where(Set.id == post.id)).first() is None:
+        raise HTTPException(404, "Practice post is unavailable.")
+    throttle(me)
+    if enabled:
+        db.execute(insert(Heart).values(set_id=post.id, student_id=actor).on_conflict_do_nothing())
+    else:
+        db.execute(delete(Heart).where(Heart.set_id == post.id, Heart.student_id == actor))
+    db.commit()
+    return {"ok": True}
+
+
+def read_feed(db, actor):
+    own(db, actor, participating=True)
+    db.execute(update(Notice).where(Notice.id.in_(feed_query(actor).with_only_columns(Notice.id))).values(read=True))
+    db.commit()
+    return {"ok": True}

@@ -1997,3 +1997,66 @@
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
+
+.practice-stars {
+  display: inline-flex;
+  gap: 0.125rem;
+  vertical-align: middle;
+}
+
+.practice-star {
+  position: relative;
+  color: #cbd2dc;
+}
+
+.practice-star-fill {
+  position: absolute;
+  inset: 0;
+  color: #d99513;
+}
+
+.practice-topic-checkbox {
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  flex: 0 0 0.875rem;
+  height: 0.875rem;
+  border: 1px solid var(--muted-foreground);
+  border-radius: 0.1875rem;
+}
+
+.practice-topic-checkbox:has(svg) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+
+.practice-session-progress,
+.practice-countdown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.practice-session-progress {
+  justify-content: space-between;
+}
+
+.practice-countdown {
+  margin-inline-start: auto;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.375rem;
+  background: #eaf1ff;
+  color: #2859b4;
+  font-size: 0.875rem;
+}
+
+.practice-countdown strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.practice-countdown[data-low="true"] {
+  background: #fff3dc;
+  color: #88570b;
+}

@@ -113,3 +113,13 @@ class GuidedVisualFeedback(BaseModel):
     improvedAnswer: str = Field(min_length=1, max_length=5000)
     explanation: str = Field(min_length=1, max_length=4000)
     uncertainty: str = Field(max_length=1500)
+
+
+class GuidedPracticeSessionStart(BaseModel):
+    subjectId: str = Field(min_length=1, max_length=80)
+    requestKey: str = Field(min_length=8, max_length=100)
+
+
+class GuidedPracticeSessionResponse(BaseModel):
+    sessionRef: str
+    subjectId: str

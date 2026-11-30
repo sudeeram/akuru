@@ -84,9 +84,9 @@ def options(db: Session, student_id: uuid.UUID, settings: Settings | None = None
     )
 
 
-def _owned_session(db: Session, student_id: uuid.UUID, session_ref: str, *, lock: bool = False) -> TutorSession:
+def _owned_session(db: Session, student_id: uuid.UUID, session_ref: str, *, lock: bool = False, channel: str = "chat") -> TutorSession:
     query = select(TutorSession).where(
-        TutorSession.public_ref == session_ref, TutorSession.student_id == student_id,
+        TutorSession.public_ref == session_ref, TutorSession.student_id == student_id, TutorSession.channel == channel,
     )
     row = db.scalar(query.with_for_update() if lock else query)
     if not row:
@@ -152,7 +152,7 @@ def response(db: Session, row: TutorSession) -> TutorSessionResponse:
 
 
 def list_sessions(db: Session, student_id: uuid.UUID):
-    rows = db.scalars(select(TutorSession).where(TutorSession.student_id == student_id).order_by(TutorSession.started_at.desc())).all()
+    rows = db.scalars(select(TutorSession).where(TutorSession.student_id == student_id, TutorSession.channel == "chat").order_by(TutorSession.started_at.desc())).all()
     return {"sessions": [response(db, row) for row in rows]}
 
 
@@ -160,11 +160,11 @@ def start(db: Session, settings: Settings, principal: Principal, payload) -> Tut
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TEXT,
                          payload.subjectId, "tutor_text")
     existing = db.scalar(select(TutorSession).where(
-        TutorSession.student_id == principal.user.id, TutorSession.start_request_key == payload.requestKey,
+        TutorSession.student_id == principal.user.id, TutorSession.channel == "chat", TutorSession.start_request_key == payload.requestKey,
     ))
     if existing:
         return response(db, existing)
-    active = db.scalar(select(TutorSession).where(TutorSession.student_id == principal.user.id, TutorSession.status == "active"))
+    active = db.scalar(select(TutorSession).where(TutorSession.student_id == principal.user.id, TutorSession.channel == "chat", TutorSession.status == "active"))
     if active:
         raise DomainError("tutor_session_already_active", "End your current tutor session before starting another.", 409)
     _, version = _owned_profile(db, principal.user.id, payload.profileRef)
@@ -193,7 +193,7 @@ def start(db: Session, settings: Settings, principal: Principal, payload) -> Tut
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        replay = db.scalar(select(TutorSession).where(TutorSession.student_id == principal.user.id, TutorSession.start_request_key == payload.requestKey))
+        replay = db.scalar(select(TutorSession).where(TutorSession.student_id == principal.user.id, TutorSession.channel == "chat", TutorSession.start_request_key == payload.requestKey))
         if replay:
             return response(db, replay)
         raise DomainError("tutor_session_already_active", "End your current tutor session before starting another.", 409) from error

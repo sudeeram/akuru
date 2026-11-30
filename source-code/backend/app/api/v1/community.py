@@ -104,3 +104,18 @@ def reports(principal: Admin, db: DB, status: Literal['open','dismissed','name_c
 @router.patch('/reports/{ref}', response_model=CommunityResult)
 def review(ref: Ref, payload: ReportDecision, principal: AdminWrite, db: DB):
     return service.review_report(db, principal.user.id, ref, payload.action)
+
+
+@router.get('/practice-feed')
+def practice_feed(principal: Student, db: DB, page: Page=1):
+    return service.practice_feed(db, principal.user.id, page)
+
+
+@router.patch('/practice-feed/{ref}/heart', response_model=CommunityResult)
+def practice_heart(ref: Ref, payload: NoticeRead, principal: StudentWrite, db: DB):
+    return service.practice_heart(db, principal.user.id, ref, payload.read)
+
+
+@router.post('/feed/read', response_model=CommunityResult)
+def read_feed(principal: StudentWrite, db: DB):
+    return service.read_feed(db, principal.user.id)

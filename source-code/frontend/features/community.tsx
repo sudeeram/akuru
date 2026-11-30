@@ -4,9 +4,9 @@ import {
   StatusBadge,
   CountBadge,
 } from '@/components/portal/badges';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Users, ShieldCheck, UserPlus, Search } from 'lucide-react';
+import { Bell, Heart, Users, ShieldCheck, UserPlus, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { parseAvatar } from '@/lib/student-avatar';
@@ -21,7 +21,9 @@ import {
   followCommunityMember,
   blockCommunityMember,
   getCommunityBlocks,
-  readCommunityNotice,
+  getCommunityPracticeFeed,
+  setCommunityPracticeHeart,
+  markCommunityFeedRead,
   reportCommunityMember,
   getCommunityReports,
   reviewCommunityReport,
@@ -398,6 +400,19 @@ export function StudentCommunity({
     enabled: enabled && tab === 'feed',
     refetchInterval: 60000,
   });
+  const practiceFeed = useQuery({
+    queryKey: [...key(actorRef), 'practice-feed', page],
+    queryFn: () => getCommunityPracticeFeed(page),
+    enabled: enabled && tab === 'feed',
+  });
+  const unread = feed.data?.unreadCount ?? 0;
+  useEffect(() => {
+    if (!enabled || tab !== 'feed' || !unread) return;
+    void markCommunityFeedRead().then(
+      () => cache.invalidateQueries({ queryKey: [...key(actorRef), 'feed'] }),
+      () => undefined,
+    );
+  }, [actorRef, cache, enabled, tab, unread]);
   const blocked = useQuery({
     queryKey: [...key(actorRef), 'blocked', page],
     queryFn: () => getCommunityBlocks(page),
@@ -606,7 +621,7 @@ export function StudentCommunity({
       ) : !enabled ? (
         <CommunityCard
           title="Your community starts with a public name"
-          description="Participation is optional. Your private account details are never shown to other learners."
+          description="Participation is optional. Your followers can see the subject when you complete a Practice set. Answers, scores and working stay private."
         >
           <p>
             {settings.data.nameChangeRequired
@@ -620,15 +635,15 @@ export function StudentCommunity({
       ) : tab === 'feed' ? (
         <CommunityCard
           title="Your Feed"
-          description="Follow notifications live here. Exam results and learning activity are not shared."
+          description="See follow notifications and completed Practice sets from learners you follow. Answers, scores and working stay private."
         >
-          {feed.isPending ? (
+          {feed.isPending || practiceFeed.isPending ? (
             <output>Loading your Feed…</output>
-          ) : feed.isError ? (
-            <QueryFailure retry={() => void feed.refetch()} />
+          ) : feed.isError || practiceFeed.isError ? (
+            <QueryFailure retry={() => { void feed.refetch(); void practiceFeed.refetch(); }} />
           ) : (
             <>
-              {!feed.data.notifications.length && (
+              {!feed.data.notifications.length && !practiceFeed.data.posts.length && (
                 <div className="community-empty">
                   <Bell />
                   <h3>No connection updates yet</h3>
@@ -644,6 +659,26 @@ export function StudentCommunity({
                   </Button>
                 </div>
               )}
+              {practiceFeed.data.posts.map(post => (
+                <article key={post.ref} className="community-event">
+                  <p><strong>{post.author}</strong> completed a {post.subject} Practice.</p>
+                  <time dateTime={post.createdAt}>{new Date(post.createdAt).toLocaleString()}</time>
+                  <div className="row">
+                    <Button variant="outline" size="sm" disabled={busy} aria-pressed={post.hearted}
+                      aria-label={post.hearted ? 'Remove heart' : 'Add heart'}
+                      onClick={() => void action(
+                        () => setCommunityPracticeHeart(post.ref, !post.hearted),
+                        post.hearted ? 'Heart removed.' : 'Heart added.',
+                      )}>
+                      <Heart size={16} fill={post.hearted ? 'currentColor' : 'none'} /> {post.reactors.length}
+                    </Button>
+                    {post.reactors.length > 0 && <details>
+                      <summary>See reactions</summary>
+                      <ul>{post.reactors.map(name => <li key={name}>{name}</li>)}</ul>
+                    </details>}
+                  </div>
+                </article>
+              ))}
               {feed.data.notifications.map((n) => (
                 <div
                   key={n.ref}
@@ -657,23 +692,11 @@ export function StudentCommunity({
                     {new Date(n.createdAt).toLocaleString()}
                   </time>
                   {person(n.actor, 'feed')}
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      void action(
-                        () => readCommunityNotice(n.ref, !n.read),
-                        n.read ? 'Marked unread.' : 'Marked read.',
-                      )
-                    }
-                  >
-                    Mark {n.read ? 'unread' : 'read'}
-                  </Button>
                 </div>
               ))}
               <Pagination
                 page={page}
-                more={feed.data.hasMore}
+                more={feed.data.hasMore || practiceFeed.data.hasMore}
                 setPage={(p) => change({ page: String(p) })}
               />
             </>

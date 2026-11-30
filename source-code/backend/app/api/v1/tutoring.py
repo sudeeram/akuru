@@ -24,6 +24,7 @@ from app.schemas.tutor_sessions import (
 from app.schemas.tutor_context import LearnerContextRequest, LearnerContextResponse
 from app.schemas.tutor_recommendations import NextTopicRequest, NextTopicResponse
 from app.schemas.tutor_sources import TutorCitation, TutorCitationContextResponse, TutorSourceSearchRequest, TutorSourceSearchResponse
+from app.schemas.tutor_question_sets import GuidedPracticeSessionResponse, GuidedPracticeSessionStart
 from app.schemas.tutor_agent import TutorAgentTurnRequest, TutorAgentTurnResponse
 from app.schemas.tutor_practice import (TutorPracticeAction, TutorPracticeAnswer, TutorPracticeResponse,
                                         TutorPracticeStart, TutorSignalListResponse)
@@ -496,7 +497,33 @@ def guided_practice_catalog(subjectId: str,
     return guided_practice.catalog(db, settings, principal, subjectId)
 
 
-@router.post('/sessions/{session_ref}/guided-practice', response_model=TutorQuestionSetState, status_code=201)
+@router.get('/guided-practice/session', response_model=GuidedPracticeSessionResponse | None)
+def guided_session(
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    db: Annotated[Session, Depends(get_db)],
+):
+    from app.services import guided_practice
+    return guided_practice.session_info(guided_practice.active_session(db, principal.user.id))
+
+
+@router.post('/guided-practice/session', response_model=GuidedPracticeSessionResponse, status_code=201)
+def guided_session_start(payload: GuidedPracticeSessionStart,
+    principal: Annotated[Principal, Depends(require_csrf_roles('student'))],
+    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)],
+):
+    from app.services import guided_practice
+    return guided_practice.start_session(db, settings, principal, payload)
+
+
+@router.post('/guided-practice/sessions/{session_ref}/agent-turns', response_model=TutorAgentTurnResponse)
+def guided_agent_turn(session_ref: str, payload: TutorAgentTurnRequest,
+    principal: Annotated[Principal, Depends(require_csrf_roles('student'))],
+    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)],
+):
+    return tutor_agent.complete_turn(db, settings, principal, session_ref, payload, channel="guided")
+
+
+@router.post('/guided-practice/sessions/{session_ref}/question-set', response_model=TutorQuestionSetState, status_code=201)
 def guided_practice_start(session_ref: str, payload: GuidedPracticeStart,
     principal: Annotated[Principal, Depends(require_csrf_roles('student'))],
     db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)]):
@@ -504,7 +531,7 @@ def guided_practice_start(session_ref: str, payload: GuidedPracticeStart,
     return guided_practice.start(db, settings, principal, session_ref, payload)
 
 
-@router.post('/sessions/{session_ref}/guided-practice/{set_ref}/answer-with-working',
+@router.post('/guided-practice/sessions/{session_ref}/question-set/{set_ref}/answer-with-working',
              response_model=TutorAgentTurnResponse)
 def guided_answer_with_working(session_ref: str, set_ref: str, payload: GuidedWorkingSubmission,
     principal: Annotated[Principal, Depends(require_csrf_roles('student'))],
@@ -512,10 +539,10 @@ def guided_answer_with_working(session_ref: str, set_ref: str, payload: GuidedWo
     storage: Annotated[ObjectStorage, Depends(get_storage)]):
     turn = TutorAgentTurnRequest(message=f'My answer: {payload.answer.strip()}', requestKey=payload.requestKey,
                                  guidedSetRef=set_ref, teachingMode='guided_practice')
-    return tutor_agent.complete_turn(db, settings, principal, session_ref, turn, working=payload, storage=storage)
+    return tutor_agent.complete_turn(db, settings, principal, session_ref, turn, working=payload, storage=storage, channel="guided")
 
 
-@router.get('/sessions/{session_ref}/guided-practice/{set_ref}/working')
+@router.get('/guided-practice/sessions/{session_ref}/question-set/{set_ref}/working')
 def guided_working_download(session_ref: str, set_ref: str,
     principal: Annotated[Principal, Depends(require_roles('student'))],
     db: Annotated[Session, Depends(get_db)],
@@ -527,6 +554,17 @@ def guided_working_download(session_ref: str, set_ref: str,
         'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
         'Content-Disposition': "attachment; filename*=UTF-8''" + quote(name, safe=''),
     })
+
+
+@router.get('/guided-practice/sessions/{session_ref}/question-set', response_model=TutorQuestionSetState | None)
+def guided_question_set_state(session_ref: str,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    settings: Annotated[Settings, Depends(get_settings)], db: Annotated[Session, Depends(get_db)]):
+    from app.services import tutor_question_sets
+    from app.services.tutor_past_papers import require_access
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, channel="guided")
+    require_access(db, settings, principal, session)
+    return tutor_question_sets.current(db, settings, principal, session)
 
 
 @router.get('/sessions/{session_ref}/question-set', response_model=TutorQuestionSetState | None)
@@ -545,8 +583,20 @@ def question_set_asset(session_ref: str, asset_id: uuid.UUID,
     principal: Annotated[Principal, Depends(require_roles('student'))],
     settings: Annotated[Settings, Depends(get_settings)], db: Annotated[Session, Depends(get_db)],
     storage: Annotated[ObjectStorage, Depends(get_storage)]):
+    return _question_set_asset(session_ref, asset_id, principal, settings, db, storage, "chat")
+
+
+@router.get('/guided-practice/sessions/{session_ref}/question-set/assets/{asset_id}')
+def guided_question_set_asset(session_ref: str, asset_id: uuid.UUID,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    settings: Annotated[Settings, Depends(get_settings)], db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[ObjectStorage, Depends(get_storage)]):
+    return _question_set_asset(session_ref, asset_id, principal, settings, db, storage, "guided")
+
+
+def _question_set_asset(session_ref, asset_id, principal, settings, db, storage, channel):
     from app.services import tutor_question_sets
-    session = tutor_sessions._owned_session(db, principal.user.id, session_ref)
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, channel=channel)
     asset = tutor_question_sets.asset(db, settings, principal, session, asset_id)
     if not asset:
         from app.errors import DomainError

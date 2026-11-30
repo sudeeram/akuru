@@ -65,7 +65,7 @@ def store(db, storage, settings, principal, row, payload):
 
 
 def download(db, storage, principal, session_ref, set_ref):
-    session = tutor_sessions._owned_session(db, principal.user.id, session_ref)
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, channel="guided")
     row = db.scalar(select(TutorQuestionSet).where(TutorQuestionSet.session_id == session.id,
         TutorQuestionSet.student_id == principal.user.id, TutorQuestionSet.public_ref == set_ref))
     file = next((item['working'] for item in row.items if item.get('working')), None) if row else None

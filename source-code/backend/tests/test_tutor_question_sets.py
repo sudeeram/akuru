@@ -95,11 +95,11 @@ def test_retry_hint_reveal_withdrawal(auth_client,monkeypatch):
     revealed=send('Please show me the answer')['practiceSet'];assert revealed['itemStatus']=='revealed'
     assert send('My answer: copied')['practiceSet']['feedback'] is None
     send('Next question');send(message)
-    release=db.scalar(select(TutorPaperRelease));release.enabled=False;db.commit()
+    release=db.scalar(select(TutorPaperRelease).where(TutorPaperRelease.snapshot["subjectId"].as_string()=="chemistry"));release.enabled=False;db.commit()
     assert send('Show answer')['practiceSet'] is None
     assert client.get(f'/api/v1/tutoring/sessions/{ref}/question-set').status_code==409
     send('Stop practice')
-    assert db.scalar(select(TutorQuestionSet).where(TutorQuestionSet.status=='active')) is None
+    assert db.scalar(select(TutorQuestionSet).where(TutorQuestionSet.student_id==child.id, TutorQuestionSet.status=='active')) is None
 
 
 @pytest.mark.integration
@@ -129,8 +129,12 @@ def test_generated_frozen_checked_private(auth_client,monkeypatch):
     assert len(calls)==2
     assert send('My answer: Particles move randomly.')['practiceSet']['feedback']['score']==1
     assert client.get(f'/api/v1/tutoring/sessions/{ref}/question-set').json()['feedback']['score']==1
-    assert db.scalar(select(TutorQuestionSet)).items[0]['provenance']['model']=='fixture-generation'
-    assert len(db.scalars(select(OfficialPaperReviewQuestion)).all())==1
+    assert db.scalar(select(TutorQuestionSet).where(TutorQuestionSet.student_id==child.id)).items[0]['provenance']['model']=='fixture-generation'
+    chemistry_question = db.scalar(select(OfficialPaperReviewQuestion).join(
+        TutorPaperRelease, TutorPaperRelease.question_id == OfficialPaperReviewQuestion.id
+    ).where(TutorPaperRelease.snapshot['subjectId'].as_string() == 'chemistry'))
+    assert len(db.scalars(select(OfficialPaperReviewQuestion).where(
+        OfficialPaperReviewQuestion.workspace_id == chemistry_question.workspace_id)).all()) == 1
     assert client.get('/api/v1/tutoring/sessions/tutor_session_missing/question-set').status_code==404
 
 
@@ -176,7 +180,7 @@ def test_generation_failed_check_never_serves_unchecked_question(auth_client,mon
     value=send('Generate 2 new questions from '+topic.title)
     assert value['practiceSet']['question'] is None
     assert 'Retry generation' in value['followUpChoices']
-    assert db.scalar(select(TutorQuestionSet)).items==[{},{}]
+    assert db.scalar(select(TutorQuestionSet).where(TutorQuestionSet.student_id==child.id)).items==[{},{}]
 
 @pytest.mark.integration
 def test_concept_request_never_substitutes_an_unrelated_paper_question(auth_client, monkeypatch):
@@ -224,15 +228,35 @@ def test_practice_reply_names_each_original_paper_and_distinguishes_generated_qu
     assert 'AKURU-generated exam-style question · Generated 2 · 1 mark**' in sets._description(state)
 
 
+def open_guided_session(client, headers, subject='chemistry'):
+    response = client.post('/api/v1/tutoring/guided-practice/session', headers=headers, json={
+        'subjectId': subject, 'requestKey': uuid.uuid4().hex,
+    })
+    assert response.status_code == 201, response.text
+    return f'/api/v1/tutoring/guided-practice/sessions/{response.json()["sessionRef"]}'
+
+
 @pytest.mark.integration
 def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, monkeypatch):
     from app.models import TutorSession
 
     headers = {}
-    client, db, child, topic, ref, send = begin(auth_client, monkeypatch, student_headers=headers)
-    session = db.scalar(select(TutorSession).where(TutorSession.public_ref == ref))
-    session.chat_scope = 'subject'
-    db.commit()
+    client, db, child, topic, ref, _ = begin(auth_client, monkeypatch, student_headers=headers)
+    guided_root = open_guided_session(client, headers)
+    guided_session_ref = guided_root.rsplit('/', 1)[-1]
+    session = db.scalar(select(TutorSession).where(TutorSession.public_ref == guided_session_ref))
+    assert session.current_profile_version_id is None
+    assert client.get('/api/v1/tutoring/guided-practice/session').json()['sessionRef'] == guided_session_ref
+    assert {item['sessionRef'] for item in client.get('/api/v1/tutoring/sessions').json()['sessions']} == {ref}
+    assert client.get(f'/api/v1/tutoring/sessions/{guided_session_ref}').status_code == 404
+    assert client.get(f'/api/v1/tutoring/guided-practice/sessions/{ref}/question-set').status_code == 404
+
+    def guided_send(message, key=None, guided_ref=None, complete=False):
+        response = client.post(guided_root + '/agent-turns', headers=headers, json={
+            'message': message, 'requestKey': key or uuid.uuid4().hex, 'guidedSetRef': guided_ref, 'completeGuidedRun': complete,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
     catalog = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry')
     assert catalog.status_code == 200, catalog.text
     item, = catalog.json()
@@ -241,7 +265,7 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
     assert set(item) == {'releaseId', 'paperId', 'paperTitle', 'questionLabel', 'marks', 'topicRefs', 'attemptCount', 'averageStars'}
     assert item['attemptCount'] == 0 and item['averageStars'] is None
 
-    route = f'/api/v1/tutoring/sessions/{ref}/guided-practice'
+    route = guided_root + '/question-set'
     payload = {'releaseId': item['releaseId'], 'requestKey': uuid.uuid4().hex}
     assert client.post(route, json=payload).status_code == 403
     response = client.post(route, headers=headers, json=payload)
@@ -259,44 +283,75 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
         return feedback(request)
 
     monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
-    stale = client.post(f'/api/v1/tutoring/sessions/{ref}/agent-turns', headers=headers, json={
+    stale = client.post(guided_root + '/agent-turns', headers=headers, json={
         'message': 'My answer: stale', 'requestKey': uuid.uuid4().hex, 'guidedSetRef': 'another-set',
     })
     assert stale.status_code == 409
     guided_ref = response.json()['setRef']
-    assert 'Look carefully' in send('Give me a hint', guided_ref=guided_ref)['content']
-    method = send('Explain the method', guided_ref=guided_ref)
+    assert 'Look carefully' in guided_send('Give me a hint', guided_ref=guided_ref)['content']
+    method = guided_send('Explain the method', guided_ref=guided_ref)
     assert 'Look carefully' in method['content']
     assert method['practiceSet']['answer'] is None
     def temporary_failure(*args):
         raise DomainError('provider_timeout', 'Feedback unavailable.', 503)
     monkeypatch.setattr('app.services.tutor_agent._invoke', temporary_failure)
-    pending = send('My answer: The hint shows there is one spot.', guided_ref=guided_ref)['practiceSet']
+    pending = guided_send('My answer: The hint shows there is one spot.', guided_ref=guided_ref)['practiceSet']
     assert pending['itemStatus'] == 'feedback_unavailable'
     assert pending['reward'] == {'stars': None, 'xp': 10}
-    resumed = client.get(f'/api/v1/tutoring/sessions/{ref}/question-set').json()
+    resumed = client.get(guided_root + '/question-set').json()
     assert resumed['reward'] == pending['reward']
     stats, = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry').json()
     assert stats['attemptCount'] == 1 and stats['averageStars'] is None
 
     monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
-    answer = send('Retry feedback', guided_ref=guided_ref)['practiceSet']
+    answer = guided_send('Retry feedback', guided_ref=guided_ref)['practiceSet']
     assert answer['feedback']['score'] == 2
     assert answer['answer'] == 'The hint shows there is one spot.'
-    assert answer['reward'] == {'stars': 5.0, 'xp': 100}
-    assert send('Next question')['practiceSet']['status'] == 'completed'
+    assert answer['reward'] == {'stars': 5.0, 'xp': 50}
+    from app.models import CommunityBlock, CommunityFollow, CommunityProfile, StudentProfile, User
+    from app.services import community
+    db.add(CommunityProfile(student_id=child.id, public_name='Practice author', enabled=True))
+    viewers = []
+    for name in ('First viewer', 'Second viewer', 'Non-follower'):
+        viewer = User(username=uuid.uuid4().hex, display_name=name, role='student',
+            password_hash=child.password_hash, must_change_password=False)
+        db.add(viewer)
+        db.flush()
+        db.add(StudentProfile(student_id=viewer.id, parent_id=db.get(StudentProfile, child.id).parent_id))
+        db.flush()
+        db.add(CommunityProfile(student_id=viewer.id, public_name=name, enabled=True))
+        viewers.append(viewer.id)
+    db.flush()
+    db.add_all(CommunityFollow(follower_id=viewer, followed_id=child.id) for viewer in viewers[:2])
+    db.commit()
+    assert guided_send('Next question', guided_ref=guided_ref, complete=True)['practiceSet']['status'] == 'completed'
+    post, = community.practice_feed(db, viewers[0], 1)['posts']
+    assert post['author'] == 'Practice author'
+    assert community.practice_feed(db, viewers[2], 1)['posts'] == []
+    for viewer in viewers[:2]:
+        community.practice_heart(db, viewer, post['ref'], True)
+    community.practice_heart(db, viewers[1], post['ref'], True)
+    post, = community.practice_feed(db, viewers[0], 1)['posts']
+    assert post['hearted'] and post['reactors'] == ['First viewer', 'Second viewer']
+    community.practice_heart(db, viewers[0], post['ref'], False)
+    db.add(CommunityBlock(blocker_id=viewers[0], blocked_id=viewers[1]))
+    db.commit()
+    assert community.practice_feed(db, viewers[0], 1)['posts'][0]['reactors'] == []
+
     starts_second = client.post(route, headers=headers, json={**payload,'requestKey': uuid.uuid4().hex})
     assert starts_second.status_code == 201, starts_second.text
     retry_ref = starts_second.json()['setRef']
     request_key = uuid.uuid4().hex
-    repeated = send('My answer: One spot.', key=request_key, guided_ref=retry_ref)
-    assert send('My answer: One spot.', key=request_key, guided_ref=retry_ref) == repeated
-    assert send('Next question')['practiceSet']['status'] == 'completed'
+    repeated = guided_send('My answer: One spot.', key=request_key, guided_ref=retry_ref)
+    assert guided_send('My answer: One spot.', key=request_key, guided_ref=retry_ref) == repeated
+    assert guided_send('Next question', guided_ref=retry_ref)['practiceSet']['status'] == 'completed'
     stats, = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry').json()
     assert stats['attemptCount'] == 2 and stats['averageStars'] == 5
     from app.services.guided_rewards import totals
-    assert totals(db, [child.id])[child.id] == 200
-    assert client.get('/api/v1/student/ai-coins').json()['xp'] == 200
+    assert totals(db, [child.id])[child.id] == 100
+    chat, = client.get('/api/v1/tutoring/sessions').json()['sessions']
+    assert chat['sessionRef'] == ref and chat['status'] == 'active' and chat['turns'] == []
+    assert client.get('/api/v1/student/ai-coins').json()['xp'] == 100
     assert client.post(route, headers=headers, json={
         'releaseId': str(uuid.uuid4()), 'requestKey': uuid.uuid4().hex,
     }).status_code == 409
@@ -317,15 +372,20 @@ def test_guided_working_is_private_and_used_for_feedback(auth_client, monkeypatc
     from io import BytesIO
 
     from PIL import Image
-    from app.models import TutorSession
 
-    headers = {}
-    client, db, _, _, ref, _ = begin(auth_client, monkeypatch, student_headers=headers)
-    session = db.scalar(select(TutorSession).where(TutorSession.public_ref == ref))
-    session.chat_scope = 'subject'
-    db.commit()
-    root = f'/api/v1/tutoring/sessions/{ref}/guided-practice'
-    release = db.scalar(select(TutorPaperRelease))
+    client, admin_headers, db, paper_root, child, _, _, _, _ = _ready(auth_client, monkeypatch)
+    released = client.post(paper_root + '/questions/1/chat-release', headers=admin_headers,
+        json={'partLabel': 'a', 'revision': 1, 'confirmSelfContained': True})
+    assert released.status_code == 200, released.text
+    login = client.post('/api/v1/auth/login', json={
+        'username': child.username, 'password': 'correct horse battery staple',
+    })
+    assert login.status_code == 200, login.text
+    headers = {'X-CSRF-Token': login.json()['csrfToken']}
+    assert client.get('/api/v1/tutoring/session-options').json()['profiles'] == []
+    root = open_guided_session(client, headers) + '/question-set'
+    release = db.scalar(select(TutorPaperRelease).where(
+        TutorPaperRelease.snapshot['subjectId'].as_string() == 'chemistry'))
     started = client.post(root, headers=headers, json={'releaseId': str(release.id), 'requestKey': uuid.uuid4().hex})
     assert started.status_code == 201, started.text
     path = root + '/' + started.json()['setRef']

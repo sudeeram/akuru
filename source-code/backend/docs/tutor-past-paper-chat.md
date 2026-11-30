@@ -39,3 +39,8 @@ Transcripts include the structured `pastPaper` state, intent/tool result and rel
 Release only approved source items; never update review approval/coverage to enlarge the pool. Keep production flags disabled during deployment/migration, release reviewed items through the authenticated Admin API/UI, then enable only the agreed audience. Record release IDs, source fingerprints, tests and zero-cost live selection/reveal checks. Development uses deterministic providers and transactional local database fixtures. New paid evaluation needs a separately agreed ceiling and the Evaluation key; do not reset its cumulative ledger.
 
 Disable the past-paper flag or clear its Student list to roll back this feature while retaining normal textbook teaching. Keep the protected server environment root:akuru 0640, back up before deployment and run normal release acceptance. Do not remove the text-pilot restriction or assessment quality gate to make a demonstration pass.
+
+
+## Guided Practice session boundary
+
+The Student Practice page opens a dedicated session under `/api/v1/tutoring/guided-practice/session`. A student can have one active Practice session and one active Tutor Room chat. They may be for different subjects. Practice requires no Tutor profile, and its question actions and private assets use `/api/v1/tutoring/guided-practice/sessions/…`. Chat endpoints and transcript lists continue to use the chat channel. Both channels use the same approved source evidence and existing access, assessment and AI usage rules. Migration 0029 transfers active Guided Practice question sets into the Practice channel and keeps completed records in their existing storage.

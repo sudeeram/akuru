@@ -219,11 +219,10 @@ export const addTutorAgentTurn = (
   message: string,
   teachingMode: TutorAgentReply['teachingMode'] | 'auto',
   requestKey: string,
-  guidedSetRef?: string,
 ) =>
   request<TutorAgentReply>(`tutoring/sessions/${sessionRef}/agent-turns`, {
     method: 'POST',
-    body: { message, teachingMode, requestKey, guidedSetRef },
+    body: { message, teachingMode, requestKey },
   }).finally(refreshStudentWallet);
 export const getTutorPractice = (sessionRef: string) =>
   request<TutorPractice | null>(`tutoring/sessions/${sessionRef}/practice`);
@@ -273,8 +272,29 @@ export const getGuidedQuestions = (subjectId: string) =>
 export const getTutorQuestionSet = (sessionRef: string) =>
   request<TutorQuestionSet | null>(`tutoring/sessions/${sessionRef}/question-set`);
 
+export type GuidedPracticeSession = { sessionRef: string; subjectId: string };
+
+export const getGuidedSession = () =>
+  request<GuidedPracticeSession | null>('tutoring/guided-practice/session');
+
+export const startGuidedSession = (subjectId: string, requestKey: string) =>
+  request<GuidedPracticeSession>('tutoring/guided-practice/session', {
+    method: 'POST', body: { subjectId, requestKey },
+  });
+
+export const guidedSessionPath = (sessionRef: string) =>
+  `tutoring/guided-practice/sessions/${sessionRef}`;
+
+export const getGuidedQuestionSet = (sessionRef: string) =>
+  request<TutorQuestionSet | null>(`${guidedSessionPath(sessionRef)}/question-set`);
+
+export const sendGuidedAction = (sessionRef: string, guidedSetRef: string, message: string, completeGuidedRun: boolean) =>
+  request<TutorAgentReply>(`${guidedSessionPath(sessionRef)}/agent-turns`, {
+    method: 'POST', body: { guidedSetRef, message, completeGuidedRun, requestKey: crypto.randomUUID() },
+  }).finally(refreshStudentWallet);
+
 export const startGuidedQuestion = (sessionRef: string, releaseId: string, requestKey: string) =>
-  request<TutorQuestionSet>(`tutoring/sessions/${sessionRef}/guided-practice`, {
+  request<TutorQuestionSet>(`${guidedSessionPath(sessionRef)}/question-set`, {
     method: 'POST',
     body: { releaseId, requestKey },
   });
@@ -287,7 +307,7 @@ export async function submitGuidedWorking(sessionRef: string, setRef: string, an
     chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
   }
   const fileBase64 = btoa(chunks.join(''));
-  return request<TutorAgentReply>(`tutoring/sessions/${sessionRef}/guided-practice/${setRef}/answer-with-working`, {
+  return request<TutorAgentReply>(`${guidedSessionPath(sessionRef)}/question-set/${setRef}/answer-with-working`, {
     method: 'POST',
     body: { requestKey: crypto.randomUUID(), answer, filename: file.name, contentType: file.type, fileBase64 },
   }).finally(refreshStudentWallet);

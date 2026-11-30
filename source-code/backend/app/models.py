@@ -323,7 +323,8 @@ class TutorSession(Base):
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="CASCADE"), index=True)
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="RESTRICT"), index=True)
     active_topic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("textbook_topics.id", ondelete="RESTRICT"), index=True)
-    current_profile_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tutor_profile_versions.id", ondelete="RESTRICT"))
+    current_profile_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tutor_profile_versions.id", ondelete="RESTRICT"))
+    channel: Mapped[str] = mapped_column(String(16), default="chat", server_default="chat")
     chat_scope: Mapped[str] = mapped_column(String(16), default="topic", server_default="topic")
     mode: Mapped[str] = mapped_column(String(16), default="practice", server_default="practice")
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", index=True)
@@ -335,8 +336,11 @@ class TutorSession(Base):
         CheckConstraint("chat_scope IN ('topic','subject')", name="ck_tutor_session_chat_scope"),
         CheckConstraint("mode = 'practice'", name="ck_tutor_session_mode"),
         CheckConstraint("status IN ('active','ended')", name="ck_tutor_session_status"),
-        UniqueConstraint("student_id", "start_request_key", name="uq_tutor_session_start_request"),
-        Index("uq_active_tutor_session_per_student", "student_id", unique=True, postgresql_where=text("status = 'active'")),
+        CheckConstraint("channel IN ('chat','guided')", name="ck_tutor_session_channel"),
+        CheckConstraint("channel <> 'chat' OR current_profile_version_id IS NOT NULL", name="ck_chat_session_profile"),
+        UniqueConstraint("student_id", "channel", "start_request_key", name="uq_tutor_session_channel_request"),
+        Index("uq_active_tutor_session_per_channel", "student_id", "channel", unique=True,
+              postgresql_where=text("status = 'active'")),
     )
 
 
@@ -345,7 +349,7 @@ class TutorTurn(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     public_ref: Mapped[str] = mapped_column(String(48), unique=True, index=True)
     session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tutor_sessions.id", ondelete="CASCADE"), index=True)
-    profile_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tutor_profile_versions.id", ondelete="RESTRICT"))
+    profile_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tutor_profile_versions.id", ondelete="RESTRICT"))
     sequence: Mapped[int] = mapped_column(Integer)
     role: Mapped[str] = mapped_column(String(16))
     modality: Mapped[str] = mapped_column(String(12), default="text", server_default="text")
@@ -1902,6 +1906,12 @@ class CommunityBlock(Base):
     __table_args__ = (CheckConstraint('blocker_id <> blocked_id', name='ck_community_no_self_block'),)
 
 
+class CommunityPracticeHeart(Base):
+    __tablename__ = "community_practice_hearts"
+    set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tutor_question_sets.id", ondelete="CASCADE"), primary_key=True)
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("community_profiles.student_id", ondelete="CASCADE"), primary_key=True)
+
+
 class CommunityNotification(Base):
     __tablename__ = 'community_notifications'
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -2016,5 +2026,6 @@ class GuidedPracticeAttempt(Base):
         Index("ix_guided_attempt_student_item", "student_id", "question_id", "part_label", "content_key"),
         CheckConstraint("maximum > 0 AND (score IS NULL OR score BETWEEN 0 AND maximum)", name="ck_guided_attempt_score"),
         CheckConstraint("(score IS NULL AND half_stars IS NULL) OR (score IS NOT NULL AND half_stars IS NOT NULL AND half_stars BETWEEN 0 AND 10)", name="ck_guided_attempt_stars"),
-        CheckConstraint("xp BETWEEN 10 AND 100 AND xp % 10 = 0", name="ck_guided_attempt_xp"),
+        CheckConstraint("xp >= 10 AND (xp <= 100 OR xp <= 10 + 20 * maximum) AND xp % 10 = 0",
+                        name="ck_guided_attempt_xp"),
     )

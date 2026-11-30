@@ -115,7 +115,7 @@ def review_safety(db: Session, principal: Principal, event_ref: str, status: str
 
 
 def support_transcript(db: Session, principal: Principal, session_ref: str, reason: str) -> dict:
-    session = db.scalar(select(TutorSession).where(TutorSession.public_ref == session_ref))
+    session = db.scalar(select(TutorSession).where(TutorSession.public_ref == session_ref, TutorSession.channel == "chat"))
     if not session: raise DomainError("tutor_session_not_found", "Tutor session not found.", 404)
     turns = db.scalars(select(TutorTurn).where(TutorTurn.session_id == session.id).order_by(TutorTurn.sequence)).all()
     db.add(AuditEvent(actor_id=principal.user.id, action="tutor_transcript.support_accessed", target_type="tutor_session",

@@ -54,3 +54,11 @@ export const reviewCommunityReport = (
     method: 'PATCH',
     body: { action },
   });
+
+
+export const getCommunityPracticeFeed = (page: number) =>
+  request<{ posts: { ref: string; author: string; subject: string; createdAt: string;
+    hearted: boolean; reactors: string[] }[]; hasMore: boolean }>(`community/practice-feed?page=${page}`);
+export const setCommunityPracticeHeart = (ref: string, read: boolean) =>
+  request(`community/practice-feed/${encodeURIComponent(ref)}/heart`, { method: 'PATCH', body: { read } });
+export const markCommunityFeedRead = () => request('community/feed/read', { method: 'POST' });

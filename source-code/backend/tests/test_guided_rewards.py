@@ -8,8 +8,8 @@ from app.services.guided_rewards import identity, reward
 
 
 @pytest.mark.parametrize(('score','maximum','expected'), [
-    (None,4,(None,10)), (0,4,(0,10)), (1,4,(3,30)), (2,4,(5,60)), (3,4,(8,80)),
-    (4,4,(10,100)), (2,3,(7,70)), (99,100,(10,90)),
+    (None,4,(None,10)), (0,4,(0,10)), (1,4,(3,30)), (2,4,(5,50)), (3,4,(8,70)),
+    (4,4,(10,90)), (2,3,(7,50)), (6,6,(10,130)), (99,100,(10,1990)),
 ])
 def test_reward_rounding(score, maximum, expected):
     assert reward(score, maximum) == expected

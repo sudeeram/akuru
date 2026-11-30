@@ -12,3 +12,6 @@ deploy/server/*.key.pub
 # Local release preparation and production-derived evidence. Curated flashcard
 # artifacts contain textbook-derived material and are transferred securely.
 /tmp/
+
+# Local gamification research and source material
+/extras/gamification/

@@ -21,7 +21,7 @@ def reward(score, maximum):
         return None, 10
     # Store half-star units as integers. Round up only after computing the ratio.
     half_stars = (10 * score + maximum - 1) // maximum
-    xp = 100 if score == maximum else min(90, 10 + 10 * ((18 * score + maximum) // (2 * maximum)))
+    xp = 10 + 20 * score
     return half_stars, xp
 
 

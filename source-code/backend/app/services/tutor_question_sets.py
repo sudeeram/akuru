@@ -201,15 +201,16 @@ def _invoke(db,settings,principal,session,name,instructions,task,output_type,gen
 
 def _official_item(release,session,db):
     snap=release.snapshot;p=snap['part']
+    path = 'guided-practice/sessions' if session.channel == 'guided' else 'sessions'
     return dict(releaseId=str(release.id),prompt=p['prompt'],sharedStem=snap['sharedStem'],marks=p['marks'],
         label=papers.question_label(snap["number"], p["label"]),sourceLabel=snap['paperTitle'],
         topicRefs=p['topicRefs'],markingPoints=p['markingPoints'],scoringRules=p['scoringRules'],
         responseType=p['responseType'],alternatives=p.get('alternatives',[]),
         examinerAdvice=[p['examinerAdvice']] if p.get('examinerAdvice') else [],
-        assets=[{'url':f'/api/v1/tutoring/sessions/{session.public_ref}/question-set/assets/{a}',
+        assets=[{'url':f'/api/v1/tutoring/{path}/{session.public_ref}/question-set/assets/{a}',
             'alt':(db.get(DocumentAsset,uuid.UUID(a)).asset_metadata.get('altText') or 'Reviewed question visual'),
             'placement':'shared' if a in snap['sharedVisuals'] else 'subpart'} for a in dict.fromkeys(snap['sharedVisuals']+p['visualAssetIds'])],
-        answerAssets=[{'url':f"/api/v1/tutoring/sessions/{session.public_ref}/question-set/assets/{v['assetId']}",
+        answerAssets=[{'url':f"/api/v1/tutoring/{path}/{session.public_ref}/question-set/assets/{v['assetId']}",
             'alt':v['altText'],'origin':v['origin'],'caption':v.get('caption','')} for v in p.get('answerVisuals',[]) if v['status']=='approved'],
         suggestedAnswer='',answer=None,feedback=None,assisted=False,skipped=False)
 
@@ -449,7 +450,13 @@ def handle(db,settings,principal,session,payload,generator=None,*,working=None,s
             if not any(item.get(k) for k in ['feedback','revealed','skipped']):
                 raise DomainError('practice_answer_pending','Answer, reveal or skip this question before continuing.',409)
             row.position+=1
-            if row.position>=len(row.items):row.status='completed'
+            if row.position >= len(row.items):
+                row.status = 'completed'
+                if session.channel == 'guided' and payload.completeGuidedRun:
+                    from app.models import CommunityProfile
+                    profile = db.get(CommunityProfile, principal.user.id)
+                    if profile and profile.enabled and not profile.name_change_required:
+                        row.provenance = {**row.provenance, 'sharedCompletionAt': datetime.now(timezone.utc).isoformat()}
         elif action in {'answer','retry','reveal','skip','hint','method'}:
             if row.status!='active':raise DomainError('practice_set_completed','This set has ended. Ask for a new topic practice set.',409)
             items=copy.deepcopy(row.items);item=items[row.position]

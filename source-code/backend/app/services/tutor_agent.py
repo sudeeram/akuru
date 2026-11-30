@@ -217,11 +217,13 @@ def _record_safety(db: Session, session, assistant_turn) -> None:
 
 def complete_turn(db: Session, settings: Settings, principal: Principal, session_ref: str,
                   payload: TutorAgentTurnRequest, generator: Generator | None = None,
-                  *, working=None, storage=None) -> TutorAgentTurnResponse:
+                  *, working=None, storage=None, channel="chat") -> TutorAgentTurnResponse:
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TEXT)
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TOOLS)
-    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True)
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True, channel=channel)
     tutor_sessions._require_active(session)
+    if (channel == "guided") != bool(payload.guidedSetRef):
+        raise DomainError("guided_action_invalid", "Open Practice to use Guided Tutor actions.", 422)
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TEXT,
                          session.subject_id, "tutor_text", topic_id=session.active_topic_id)
     require_tutor_access(db, settings, principal.user.id, TutorCapability.TOOLS,

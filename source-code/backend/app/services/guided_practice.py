@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.errors import DomainError
-from app.models import Assessment, TutorQuestionSet
+from app.models import Assessment, StudentProfile, TutorQuestionSet, TutorSession
 from app.services import tutor_past_papers as papers, tutor_question_sets as sets, tutor_sessions, guided_rewards
 
 
@@ -34,12 +34,59 @@ def catalog(db, settings, principal, subject_id):
     } for release in releases]
 
 
+def active_session(db, student_id, *, lock=False):
+    query = select(TutorSession).where(
+        TutorSession.student_id == student_id, TutorSession.channel == "guided", TutorSession.status == "active",
+    )
+    return db.scalar(query.with_for_update() if lock else query)
+
+
+def session_info(session):
+    return {"sessionRef": session.public_ref, "subjectId": session.subject_id} if session else None
+
+
+def start_session(db, settings, principal, payload):
+    papers.require_subject_access(db, settings, principal, payload.subjectId)
+    db.get(StudentProfile, principal.user.id, with_for_update=True)
+    replay = db.scalar(select(TutorSession).where(
+        TutorSession.student_id == principal.user.id, TutorSession.channel == "guided",
+        TutorSession.start_request_key == payload.requestKey,
+    ))
+    if replay:
+        if replay.subject_id != payload.subjectId or replay.status != "active":
+            raise DomainError("practice_session_changed", "The Practice session has changed. Reload Practice.", 409)
+        return session_info(replay)
+    current = active_session(db, principal.user.id, lock=True)
+    if current and current.subject_id == payload.subjectId:
+        return session_info(current)
+    if current:
+        active = sets.latest(db, current)
+        if active and active.status == "active":
+            raise DomainError("practice_set_active", "Complete or stop the current Practice question before changing subjects.", 409)
+    choice = next((subject for subject in tutor_sessions.options(db, principal.user.id, settings).subjects
+                   if subject.id == payload.subjectId), None)
+    if not choice or not choice.topics:
+        raise DomainError("practice_coverage_not_ready", "No released topics are available for this subject.", 409)
+    topic = tutor_sessions._eligible_topic(db, principal.user.id, payload.subjectId, choice.topics[0].topicRef)
+    if current:
+        current.status = "ended"
+        current.ended_at = datetime.now(timezone.utc)
+        db.flush()
+    session = TutorSession(
+        public_ref=f"practice_{uuid.uuid4().hex}", student_id=principal.user.id,
+        subject_id=payload.subjectId, active_topic_id=topic.id, channel="guided",
+        chat_scope="subject", start_request_key=payload.requestKey,
+    )
+    db.add(session)
+    db.commit()
+    return session_info(session)
+
+
+
 def start(db, settings, principal, session_ref, payload):
-    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True)
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, lock=True, channel="guided")
     tutor_sessions._require_active(session)
     papers.require_access(db, settings, principal, session)
-    if session.chat_scope != 'subject':
-        raise DomainError('guided_practice_subject_chat', 'Start a Subject chat to use Guided Practice.', 409)
     replay = db.scalar(select(TutorQuestionSet).where(
         TutorQuestionSet.session_id == session.id, TutorQuestionSet.request_key == payload.requestKey))
     if replay:
@@ -52,6 +99,7 @@ def start(db, settings, principal, session_ref, payload):
         raise DomainError('practice_set_active', 'Finish or stop your current Tutor practice before opening another question.', 409)
     if db.scalar(select(Assessment.id).where(
             Assessment.student_id == principal.user.id, Assessment.status == 'active',
+            Assessment.mode.in_(['mock', 'official_paper']),
             Assessment.ends_at > datetime.now(timezone.utc)).limit(1)):
         raise DomainError('practice_answer_pending', 'Finish or stop your active assessment before opening another question.', 409)
     options = tutor_sessions.options(db, principal.user.id, settings)
