@@ -1835,8 +1835,8 @@ def test_coin_wallet_and_operator_visibility(auth_client):
     assert shared["coins"] == 100
     assert {"amount", "currency", "usdValue"}.isdisjoint(shared)
     assert client.post(f"{learners_url}/ai-coins", headers=headers, json={
-        "coins": 20, "amount": "2", "currency": "USD", "usdValue": "2", "requestId": str(uuid.uuid4()),
-    }).json()["baseline"] == 120
+        "coins": 400, "amount": "2", "currency": "USD", "usdValue": "2", "requestId": str(uuid.uuid4()),
+    }).json()["baseline"] == 500
     assert len(client.get(history).json()) == 2
 
     student_coins.reserve(db, learner.id, "test-spend", "text", 2500)
@@ -1866,13 +1866,15 @@ def test_coin_wallet_and_operator_visibility(auth_client):
     assert client.post("/api/v1/admin/student-feature-audiences/tutor_text", headers=headers,
                        json={"audience": "premier"}).status_code == 200
     report = client.get(f"/api/v1/admin/ai-coins/costs?student={ref}&model=test-model").json()
-    assert report["spent"] == report["attributedCoins"] == 2
-    assert Decimal(report["usdPer100Coins"]) == Decimal("1.50")
+    assert report["spent"] == report["attributedCoins"] == 145
+    assert report["textTokensPerCoin"] == 10
+    assert Decimal(report["projectedTextUsdPer10000Coins"]) == Decimal("300") / 145
+    assert Decimal(report["usdPer100Coins"]) == Decimal("3") / 145
     overall = client.get("/api/v1/admin/ai-coins/costs?model=test-model").json()
-    assert Decimal(overall["usdPer100Coins"]) == Decimal("1.50")
+    assert Decimal(overall["usdPer100Coins"]) == Decimal("3") / 145
     per_student = {row["studentRef"]: row for row in overall["perStudent"]}
-    assert per_student[ref]["attributedCoins"] == 2
-    assert Decimal(per_student[ref]["usdPer100Coins"]) == Decimal("1.50")
+    assert per_student[ref]["attributedCoins"] == 145
+    assert Decimal(per_student[ref]["usdPer100Coins"]) == Decimal("3") / 145
     assert client.post(f"{learners_url}/ai-coins", headers=headers, json={
         "coins": 1, "amount": "5", "usdValue": "0.02", "requestId": str(uuid.uuid4()),
     }).status_code == 200
@@ -1882,7 +1884,7 @@ def test_coin_wallet_and_operator_visibility(auth_client):
 
     login(learner.username)
     wallet = client.get("/api/v1/student/ai-coins").json()
-    assert wallet["balance"] == 119
+    assert wallet["balance"] == 356
     assert wallet["xp"] == 0
     assert wallet["features"]["tutor_text"] is True
     assert wallet["textTokens"] == 1490
@@ -1907,7 +1909,7 @@ def test_coin_wallet_and_operator_visibility(auth_client):
     assert refreshed["percent"] == 100
     headers = login(username)
     costs = client.get(f"/api/v1/admin/ai-coins/costs?student={ref}").json()
-    assert costs["expiredUnused"] == 119
+    assert costs["expiredUnused"] == 356
 
 
 @pytest.mark.integration
@@ -1949,7 +1951,7 @@ def test_coin_wallet_serializes_concurrent_retries_and_reservations():
         with Session(engine) as db:
             start_reservation.wait()
             try:
-                student_coins.reserve(db, student_id, operation, "text", 15_000)
+                student_coins.reserve(db, student_id, operation, "text", 150)
                 db.commit()
                 return operation
             except DomainError as exc:
@@ -1963,8 +1965,8 @@ def test_coin_wallet_serializes_concurrent_retries_and_reservations():
             reservations = list(pool.map(reserve, ("first", "second")))
         winning_operation, = (operation for operation in reservations if operation is not None)
         with Session(engine) as db:
-            student_coins.finish(db, student_id, winning_operation, 14_100)
-            student_coins.finish(db, student_id, winning_operation, 14_100)
+            student_coins.finish(db, student_id, winning_operation, 141)
+            student_coins.finish(db, student_id, winning_operation, 141)
             db.commit()
             assert student_coins.snapshot(db, student_id)["balance"] == 5
     finally:

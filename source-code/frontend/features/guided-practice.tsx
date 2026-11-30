@@ -64,7 +64,8 @@ function PracticeStars({ average }: { average: number | null }) {
 }
 
 type QueuedQuestion = Pick<GuidedQuestion, 'releaseId' | 'marks'>;
-type PracticeRun = { setRef: string; queue: QueuedQuestion[]; position: number; deadline: number };
+type PracticeResult = { label: string; paper: string; marks: number; score: number | null; xp: number; stars: number | null; status: string };
+type PracticeRun = { setRef: string; queue: QueuedQuestion[]; position: number; deadline: number; results?: PracticeResult[]; topics?: string[] };
 
 function savePracticeRun(sessionRef: string, run: PracticeRun) {
   try {
@@ -100,12 +101,12 @@ function PracticeCountdown({ deadline }: { deadline: number }) {
     <div className="practice-countdown" data-low={seconds <= 60}>
       <span>Time left</span>
       <strong role="timer" aria-label="Practice time remaining">{time}</strong>
-      {seconds === 0 && <span role="status">Time’s up. You can finish your practice.</span>}
+      {seconds === 0 && <span role="status">Time’s up. Answer submission is closed.</span>}
     </div>
   );
 }
 
-export function GuidedPractice({ requestedSubject }: { requestedSubject?: string }) {
+export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?: string; notify: (message: string) => void }) {
   const queryClient = useQueryClient();
   const [options, setOptions] = useState<TutorSessionOptions>();
   const [session, setSession] = useState<GuidedPracticeSession>();
@@ -125,10 +126,18 @@ export function GuidedPractice({ requestedSubject }: { requestedSubject?: string
   const [queue, setQueue] = useState<QueuedQuestion[]>([]);
   const [deadline, setDeadline] = useState<number>();
   const [position, setPosition] = useState(0);
-  const [guidance, setGuidance] = useState('');
+  const [guidance, setGuidance] = useState<Record<string, string>>({});
+  const [results, setResults] = useState<PracticeResult[]>([]);
+  const [runTopics, setRunTopics] = useState<string[]>([]);
+  const [finished, setFinished] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const actionLock = useRef(false);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const activeQuestionRef = value?.status === 'active' ? value.setRef : undefined;
+  useEffect(() => {
+    if (activeQuestionRef) progressRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeQuestionRef]);
 
   useEffect(() => {
     let cancelled = false;
@@ -147,6 +156,8 @@ export function GuidedPractice({ requestedSubject }: { requestedSubject?: string
             setDeadline(run?.deadline);
             setQueue(run?.queue ?? []);
             setPosition(run?.position ?? 0);
+            setResults(run?.results ?? []);
+            setRunTopics(run?.topics ?? current.topicTitles);
             setSubjectId(active.subjectId);
             setValue(current);
           }
@@ -222,11 +233,16 @@ export function GuidedPractice({ requestedSubject }: { requestedSubject?: string
       const runQueue = ordered.map(({ releaseId, marks }) => ({ releaseId, marks }));
       const runDeadline = index > 0 && deadline !== undefined ? deadline
         : Date.now() + (minutes ?? runQueue.reduce((total, item) => total + item.marks, 0)) * 60_000;
-      savePracticeRun(current.sessionRef, { setRef: started.setRef, queue: runQueue, position: index, deadline: runDeadline });
+      const topics = index > 0 ? runTopics : mode === 'topic' ? selectedTopics.map(topic => topic.title) : [];
+      const priorResults = index > 0 ? results : [];
+      savePracticeRun(current.sessionRef, { setRef: started.setRef, queue: runQueue, position: index, deadline: runDeadline, topics, results: priorResults });
+      setRunTopics(topics);
+      setResults(priorResults);
+      setFinished(false);
       setDeadline(runDeadline);
       setQueue(runQueue);
       setPosition(index);
-      setGuidance('');
+      setGuidance({});
       setValue(started);
     });
   }
@@ -244,34 +260,80 @@ export function GuidedPractice({ requestedSubject }: { requestedSubject?: string
   function send(text: string, file?: File) {
     return run(async () => {
       if (!session || !value) return;
+      if ((file || text.startsWith('My answer:')) && deadline !== undefined && Date.now() >= deadline) {
+        throw new Error('Time’s up. Answer submission is closed.');
+      }
+      const advance = text === 'Next question' || text === 'Skip question';
+      const nextItem = queue[position + 1];
       const response = file
         ? await submitGuidedWorking(session.sessionRef, value.setRef, text.replace(/^My answer:\s*/i, ''), file)
-        : await sendGuidedAction(session.sessionRef, value.setRef, text, text === 'Next question' && !queue[position + 1]);
-      if (response.practiceSet) {
-        setValue(response.practiceSet);
-        if (response.practiceSet.reward) {
-          setCatalogRetry(count => count + 1);
-          void queryClient.invalidateQueries({ queryKey: queryKeys.auth.state });
-        }
-      }
-      setGuidance(response.content);
-      if (text.startsWith('My answer:') && response.practiceSet?.answer == null) {
+        : await sendGuidedAction(session.sessionRef, value.setRef, text, text === 'Next question' && !nextItem);
+      let updated = response.practiceSet;
+      if (text.startsWith('My answer:') && updated?.answer == null) {
         throw new Error(response.content || 'Your answer could not be saved. Try again.');
       }
-      if (response.practiceSet?.status === 'completed' && text === 'Next question' && queue[position + 1]) {
-        const next = await startGuidedQuestion(session.sessionRef, queue[position + 1].releaseId, crypto.randomUUID());
-        if (deadline !== undefined) {
-          savePracticeRun(session.sessionRef, { setRef: next.setRef, queue, position: position + 1, deadline });
-        }
-        setPosition(position + 1);
-        setGuidance('');
-        setValue(next);
+      const feedback = updated?.feedback;
+      if (value.feedback?.score == null && feedback?.score != null && feedback.score === feedback.maximum) {
+        notify('Well done! You earned full marks');
       }
+      if (updated?.reward) {
+        setCatalogRetry(count => count + 1);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.auth.state });
+      }
+      if (text === 'Give me a hint' || text === 'Explain the method') {
+        const label = text === 'Give me a hint' ? 'Hint' : 'Method';
+        setGuidance(previous => ({ ...previous, [label]: response.content }));
+      }
+      if (text === 'Skip question' && updated?.itemStatus === 'skipped') {
+        setValue(updated);
+        updated = (await sendGuidedAction(session.sessionRef, value.setRef, 'Next question', !nextItem)).practiceSet;
+      }
+      if (advance && updated?.status === 'completed') {
+        const question = value.question;
+        const collected = [...results];
+        if (question) collected[position] = {
+          label: question.label, paper: question.sourceLabel, marks: question.marks,
+          score: value.feedback?.score ?? null, xp: value.reward?.xp ?? 0, stars: value.reward?.stars ?? null,
+          status: text === 'Skip question' || value.itemStatus === 'skipped' ? 'Skipped'
+            : value.itemStatus === 'revealed' ? 'Answer revealed' : 'Answered',
+        };
+        setResults(collected);
+        if (nextItem) {
+          try {
+            const next = await startGuidedQuestion(session.sessionRef, nextItem.releaseId, crypto.randomUUID());
+            if (deadline !== undefined) savePracticeRun(session.sessionRef, {
+              setRef: next.setRef, queue, position: position + 1, deadline, results: collected, topics: runTopics,
+            });
+            setPosition(position + 1);
+            setGuidance({});
+            setValue(next);
+          } catch (cause) {
+            setValue(updated);
+            throw cause;
+          }
+        } else {
+          setValue(updated);
+          setFinished(true);
+        }
+      } else if (updated) {
+        setValue(updated);
+      } else if (response.content && text !== 'Give me a hint' && text !== 'Explain the method') {
+        setError(response.content);
+      }
+
     });
   }
 
   return <div className="guided-practice-workspace">
-    <section className="panel guided-practice-card" aria-labelledby="guided-practice-title">
+    {active && <details className="panel guided-active-context">
+      <summary>Guided Tutor · {subject?.name ?? subjectId}</summary>
+      <dl>
+        <div><dt>Practice by</dt><dd>{runTopics.length ? 'Topics' : 'Past paper'}</dd></div>
+        {runTopics.length > 0 && <div><dt>Selected topics</dt><dd>{runTopics.join(' · ')}</dd></div>}
+        {value?.question && <div><dt>Source</dt><dd>{value.question.sourceLabel}</dd></div>}
+      </dl>
+    </details>}
+    {!active && !finished && <section className="panel guided-practice-card" aria-labelledby="guided-practice-title">
       <header>
         <h2 id="guided-practice-title">Guided Tutor</h2>
         <p>Work through released past-paper questions with AI hints, methods and feedback on your answers.</p>
@@ -316,21 +378,46 @@ export function GuidedPractice({ requestedSubject }: { requestedSubject?: string
         )}
       </div>}
       {error && <div role="alert" className="error">{error}</div>}
-    </section>
+    </section>}
 
     {active && value && <>
-      <div className="practice-session-progress">
+      <div className="practice-session-progress" ref={progressRef}>
         {queue.length > 0 && <output className="practice-result-count">Question {position + 1} of {queue.length} · {queueMarks} marks</output>}
         {deadline !== undefined && <PracticeCountdown key={deadline} deadline={deadline} />}
       </div>
-      {guidance && <section className="panel guided-practice-guidance" aria-live="polite"><TutorMessageContent content={guidance} /></section>}
       <TutorQuestionSetCard key={value.setRef} value={value} busy={busy} send={send}
         nextLabel={queue[position + 1] ? 'Next question' : 'Complete practice'}
+        help={Object.keys(guidance).length > 0 && <div className="guided-help-output" aria-live="polite">
+          {Object.entries(guidance).map(([label, content]) => <details key={label} open className="guided-feedback-detail">
+            <summary>{label}</summary><TutorMessageContent content={content.replace(/^\*\*[^*]+\*\*\s*/, '')} />
+          </details>)}
+        </div>}
+        answerDeadline={deadline}
         allowWorkingUpload
         workingUrl={session && `/api/v1/${guidedSessionPath(session.sessionRef)}/question-set/${value.setRef}/working`} />
     </>}
 
-    {!active && Boolean(subjectId || value?.status === 'completed') && (
+    {error && (active || finished) && <div role="alert" className="error">{error}</div>}
+    {finished && <section className="panel guided-practice-card" aria-labelledby="guided-summary-title">
+      <div className="practice-question-heading">
+        <h2 id="guided-summary-title">Practice summary</h2>
+        <Button variant="outline" onClick={() => { setFinished(false); setValue(undefined); setQueue([]); }}>
+          Choose more questions
+        </Button>
+      </div>
+      <p>{results.length} questions · {results.reduce((sum, item) => sum + (item.score ?? 0), 0)} / {results.reduce((sum, item) => sum + item.marks, 0)} marks earned · {results.reduce((sum, item) => sum + item.xp, 0)} XP</p>
+      <div className="practice-question-table-wrap">
+        <table className="admin-table practice-question-table" aria-label="Practice results">
+          <thead><tr><th>Question</th><th>Result</th><th>AI score</th><th>XP</th><th>Stars</th></tr></thead>
+          <tbody>{results.map((item, index) => <tr key={index}>
+            <th scope="row">{item.paper} · {item.label}</th><td>{item.status}</td>
+            <td>{item.score == null ? `— / ${item.marks}` : `${item.score} / ${item.marks}`}</td>
+            <td>{item.xp}</td><td><PracticeStars average={item.stars} /></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>}
+    {!active && !finished && Boolean(subjectId || value?.status === 'completed') && (
       <section className="panel guided-practice-card" aria-labelledby="guided-practice-questions">
         <header className="practice-question-heading">
           <h3 id="guided-practice-questions">Released questions</h3>
