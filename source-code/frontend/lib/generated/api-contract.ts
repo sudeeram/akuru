@@ -637,6 +637,8 @@ export interface ApiOperations {
   "POST /api/v1/tutoring/admin/voices/{code}": { request: Schemas["TutorPresetUpdate"]; response: Schemas["TutorAdminPresetsResponse"] };
   "GET /api/v1/tutoring/capabilities": { request: unknown; response: Schemas["TutorCapabilitiesResponse"] };
   "GET /api/v1/tutoring/guided-practice/catalog": { request: unknown; response: Array<Schemas["GuidedPracticeCatalogItem"]> };
+  "GET /api/v1/tutoring/guided-practice/papers": { request: unknown; response: unknown };
+  "GET /api/v1/tutoring/guided-practice/selection": { request: unknown; response: unknown };
   "GET /api/v1/tutoring/guided-practice/session": { request: unknown; response: Schemas["GuidedPracticeSessionResponse"] | null };
   "POST /api/v1/tutoring/guided-practice/session": { request: Schemas["GuidedPracticeSessionStart"]; response: Schemas["GuidedPracticeSessionResponse"] };
   "POST /api/v1/tutoring/guided-practice/sessions/{session_ref}/agent-turns": { request: Schemas["TutorAgentTurnRequest"]; response: Schemas["TutorAgentTurnResponse"] };

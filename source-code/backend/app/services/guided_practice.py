@@ -1,4 +1,6 @@
 """Browse released exam metadata and start an exact practice item."""
+import random
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -9,18 +11,31 @@ from app.models import Assessment, StudentProfile, TutorQuestionSet, TutorSessio
 from app.services import tutor_past_papers as papers, tutor_question_sets as sets, tutor_sessions, guided_rewards
 
 
-def catalog(db, settings, principal, subject_id):
+def _released_pool(db, settings, principal, subject_id, *, topic_refs=(), paper_id=None):
     papers.require_subject_access(db, settings, principal, subject_id)
     choices = tutor_sessions.options(db, principal.user.id, settings)
     subject = next((item for item in choices.subjects if item.id == subject_id), None)
     if not subject:
         return []
     refs = {topic.topicRef for topic in subject.topics}
-    # Browse only metadata. Starting an item revalidates current source evidence
-    # and access against the exact release before exposing question wording.
     releases = papers.selection_pool(papers._iter_eligible(
         db, principal.user.id, subject_id, topic_refs=refs, validate_sources=False,
     ))
+    if topic_refs:
+        releases = [row for row in releases if set(topic_refs).intersection(row.snapshot['part']['topicRefs'])]
+    if paper_id:
+        releases = [row for row in releases if row.snapshot['paperId'] == str(paper_id)]
+    return releases
+
+
+def paper_options(db, settings, principal, subject_id):
+    releases = _released_pool(db, settings, principal, subject_id)
+    titles = {row.snapshot['paperId']: row.snapshot['paperTitle'] for row in releases}
+    return [{'id': id_, 'title': title} for id_, title in sorted(titles.items(), key=lambda item: (item[1], item[0]))]
+
+
+def catalog(db, settings, principal, subject_id, *, topic_refs=(), paper_id=None):
+    releases = _released_pool(db, settings, principal, subject_id, topic_refs=topic_refs, paper_id=paper_id)
     identities = guided_rewards.identities(db, releases)
     progress = guided_rewards.stats(db, principal.user.id, {release.question_id for release in releases})
     return [{
@@ -32,6 +47,53 @@ def catalog(db, settings, principal, subject_id):
         'marks': release.snapshot['part']['marks'],
         'topicRefs': release.snapshot['part']['topicRefs'],
     } for release in releases]
+
+
+def _question_order(row):
+    parts = re.split(r"(\d+)", row['questionLabel'].casefold())
+    tokens = tuple((0, int(part)) if part.isdecimal() else (1, part) for part in parts)
+    # A nested Roman subpart should sort in numerical order.
+    roman = re.fullmatch(r"(.*\([a-z]\))\(([ivx]+)\)", row['questionLabel'].casefold())
+    if roman:
+        parts = re.split(r"(\d+)", roman[1])
+        tokens = tuple((0, int(part)) if part.isdecimal() else (1, part) for part in parts)
+        numerals = ('i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x')
+        tokens += ((0, numerals.index(roman[2]) + 1) if roman[2] in numerals else (1, roman[2]),)
+    return (row['paperTitle'].casefold(), tokens, row['releaseId'])
+
+
+def selection(db, settings, principal, subject_id, *, topic_refs=(), paper_id=None,
+              attempt='all', rating='any', stars=3, order='listed', page=1, budget=None):
+    if bool(topic_refs) == bool(paper_id):
+        raise DomainError('practice_selection_required', 'Choose topics or a past paper.', 422)
+    supplied = catalog(db, settings, principal, subject_id, topic_refs=topic_refs, paper_id=paper_id)
+
+    def matches(row):
+        attempted = bool(row['attemptCount'])
+        if (attempt == 'attempted' and not attempted) or (attempt == 'not-attempted' and attempted):
+            return False
+        average = row['averageStars']
+        return rating == 'any' or (average is not None and (average < stars if rating == 'below' else average > stars))
+
+    rows = sorted((row for row in supplied if matches(row)), key=_question_order)
+    if order == 'random' and budget is not None:
+        random.SystemRandom().shuffle(rows)
+    elif order in {'marks-ascending', 'marks-descending'}:
+        rows.sort(key=lambda row: row['marks'], reverse=order == 'marks-descending')
+    if budget is not None:
+        queue = []
+        for row in rows:
+            if 0 < row['marks'] <= budget:
+                queue.append({'releaseId': row['releaseId'], 'marks': row['marks']})
+                budget -= row['marks']
+            if budget == 0:
+                break
+        return {'queue': queue}
+    size = 25
+    offset = (page - 1) * size
+    return {'rows': rows[offset:offset + size], 'matchingCount': len(rows), 'availableCount': len(supplied),
+            'matchingMarks': sum(row['marks'] for row in rows), 'pageSize': size}
+
 
 
 def active_session(db, student_id, *, lock=False):

@@ -265,6 +265,20 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
     assert set(item) == {'releaseId', 'paperId', 'paperTitle', 'questionLabel', 'marks', 'topicRefs', 'attemptCount', 'averageStars'}
     assert item['attemptCount'] == 0 and item['averageStars'] is None
 
+    filters = {'subjectId': 'chemistry', 'topicRef': topic.public_ref}
+    path = '/api/v1/tutoring/guided-practice/selection'
+    page = client.get(path, params=filters)
+    assert page.status_code == 200, page.text
+    assert page.json() == {'rows': [item], 'matchingCount': 1, 'availableCount': 1,
+                           'matchingMarks': 2, 'pageSize': 25}
+    assert client.get(path, params={**filters, 'attempt': 'attempted'}).json()['matchingCount'] == 0
+    assert client.get(path, params={**filters, 'budget': 1}).json() == {'queue': []}
+    assert client.get(path, params={**filters, 'budget': 2}).json() == {
+        'queue': [{'releaseId': item['releaseId'], 'marks': 2}]}
+    assert client.get('/api/v1/tutoring/guided-practice/papers', params={'subjectId': 'chemistry'}).json() == [
+        {'id': item['paperId'], 'title': item['paperTitle']}]
+    assert client.get(path, params={'subjectId': 'chemistry'}).status_code == 422
+
     route = guided_root + '/question-set'
     payload = {'releaseId': item['releaseId'], 'requestKey': uuid.uuid4().hex}
     assert client.post(route, json=payload).status_code == 403
@@ -431,3 +445,24 @@ def test_guided_working_is_private_and_used_for_feedback(auth_client, monkeypatc
     download = client.get(path + '/working')
     assert download.content == original and download.headers['cache-control'] == 'private, no-store'
     assert client.get(root + '/wrong-set/working').status_code == 404
+
+
+def test_guided_selection_paginates_after_filtering_and_counts_full_marks(monkeypatch):
+    from app.services import guided_practice
+    items = [
+        {'paperTitle': 'Biology Paper', 'releaseId': str(i), 'questionLabel': f'{i}(a)',
+         'marks': (i % 3) + 1, 'attemptCount': i % 2, 'averageStars': 4 if i % 2 else None}
+        for i in range(1, 62)
+    ]
+    monkeypatch.setattr(guided_practice, 'catalog', lambda *args, **kwargs: items)
+    page = guided_practice.selection(None, None, None, 'biology', topic_refs=('topic',),
+                                     attempt='attempted', page=2, order='marks-descending')
+    attempted = [row for row in items if row['attemptCount']]
+    assert len(page['rows']) == 6
+    assert page['matchingCount'] == len(attempted)
+    assert page['matchingMarks'] == sum(row['marks'] for row in attempted)
+    assert page['availableCount'] == len(items)
+    queue = guided_practice.selection(None, None, None, 'biology', topic_refs=('topic',),
+                                      budget=20, order='marks-descending')['queue']
+    assert sum(row['marks'] for row in queue) == 20
+    assert len(queue) < 25

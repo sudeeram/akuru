@@ -269,6 +269,23 @@ export type GuidedQuestion = {
 export const getGuidedQuestions = (subjectId: string) =>
   request<GuidedQuestion[]>(`tutoring/guided-practice/catalog?subjectId=${encodeURIComponent(subjectId)}`);
 
+export const getGuidedPapers = (subjectId: string) =>
+  request<{ id: string; title: string }[]>(`tutoring/guided-practice/papers?${new URLSearchParams({ subjectId })}`);
+
+export const getGuidedQuestionPage = (params: URLSearchParams) =>
+  request<{ rows: GuidedQuestion[]; matchingCount: number; availableCount: number;
+    matchingMarks: number; pageSize: number }>(`tutoring/guided-practice/selection?${params}`);
+
+export const getGuidedQueue = (params: URLSearchParams, budget: number, order: string) => {
+  const query = new URLSearchParams(params);
+  query.delete('page');
+  query.set('budget', String(budget));
+  query.set('order', order);
+  return request<{ queue: Pick<GuidedQuestion, 'releaseId' | 'marks'>[] }>(
+    `tutoring/guided-practice/selection?${query}`,
+  );
+};
+
 export const getTutorQuestionSet = (sessionRef: string) =>
   request<TutorQuestionSet | null>(`tutoring/sessions/${sessionRef}/question-set`);
 

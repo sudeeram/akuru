@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
@@ -495,6 +495,32 @@ def guided_practice_catalog(subjectId: str,
     db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)]):
     from app.services import guided_practice
     return guided_practice.catalog(db, settings, principal, subjectId)
+
+
+@router.get('/guided-practice/papers')
+def guided_practice_papers(subjectId: str,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)]):
+    from app.services import guided_practice
+    return guided_practice.paper_options(db, settings, principal, subjectId)
+
+
+@router.get('/guided-practice/selection')
+def guided_practice_selection(subjectId: str,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    db: Annotated[Session, Depends(get_db)], settings: Annotated[Settings, Depends(get_settings)],
+    topicRef: Annotated[list[str] | None, Query(max_length=100)] = None,
+    paperId: uuid.UUID | None = None,
+    attempt: Literal['all', 'attempted', 'not-attempted'] = 'all',
+    rating: Literal['any', 'below', 'above'] = 'any',
+    stars: Annotated[float, Query(ge=0, le=5)] = 3,
+    order: Literal['listed', 'random', 'marks-ascending', 'marks-descending'] = 'listed',
+    page: Annotated[int, Query(ge=1, le=10000)] = 1,
+    budget: Annotated[int | None, Query(ge=1, le=120)] = None,
+):
+    from app.services import guided_practice
+    return guided_practice.selection(db, settings, principal, subjectId, topic_refs=topicRef or (),
+        paper_id=paperId, attempt=attempt, rating=rating, stars=stars, order=order, page=page, budget=budget)
 
 
 @router.get('/guided-practice/session', response_model=GuidedPracticeSessionResponse | None)

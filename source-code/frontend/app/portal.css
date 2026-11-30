@@ -2151,3 +2151,8 @@
 @media (max-width: 600px) {
   .guided-item-heading h3 { flex-basis: 100%; }
 }
+
+@keyframes practice-loading {
+  from { transform: translateX(0); }
+  to { transform: translateX(200%); }
+}

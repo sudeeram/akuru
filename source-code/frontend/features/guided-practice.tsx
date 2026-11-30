@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Star } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query-keys';
-import { fitPracticeDuration, practiceDurationBands } from '@/lib/practice-duration';
+import { practiceDurationBands } from '@/lib/practice-duration';
 import {
-  getGuidedQuestions, getGuidedQuestionSet, getGuidedSession, getTutorSessionOptions,
+  getGuidedPapers, getGuidedQuestionPage, getGuidedQueue, getGuidedQuestionSet, getGuidedSession, getTutorSessionOptions,
   guidedSessionPath, sendGuidedAction, startGuidedQuestion, startGuidedSession, submitGuidedWorking,
   type GuidedPracticeSession, type GuidedQuestion,
 } from '@/api/tutoring/tutor.api';
@@ -16,33 +16,7 @@ import { Picker } from './shared';
 import { TutorQuestionSetCard } from './tutor-question-set-card';
 
 type Order = 'listed' | 'random' | 'marks-ascending' | 'marks-descending';
-const compareLabels = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
-const romanSubparts = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
-function compareQuestions(a: GuidedQuestion, b: GuidedQuestion) {
-  const paper = compareLabels(a.paperTitle, b.paperTitle);
-  if (paper) return paper;
-  const parse = (label: string) => /^(\d+)(?:\(([a-z]+)\))?(?:\(([ivx]+)\))?$/i.exec(label);
-  const first = parse(a.questionLabel);
-  const second = parse(b.questionLabel);
-  if (!first || !second) return compareLabels(a.questionLabel, b.questionLabel);
-  return Number(first[1]) - Number(second[1]) || compareLabels(first[2] ?? '', second[2] ?? '') ||
-    romanSubparts.indexOf(first[3]) - romanSubparts.indexOf(second[3]);
-}
 const message = (error: unknown) => error instanceof Error ? error.message : 'Guided practice could not complete that request.';
-
-function orderQuestions(rows: GuidedQuestion[], order: Order) {
-  const ordered = [...rows];
-  if (order === 'random') {
-    for (let index = ordered.length - 1; index > 0; index--) {
-      const other = Math.floor(Math.random() * (index + 1));
-      [ordered[index], ordered[other]] = [ordered[other], ordered[index]];
-    }
-  } else if (order !== 'listed') {
-    const direction = order === 'marks-ascending' ? 1 : -1;
-    ordered.sort((a, b) => direction * (a.marks - b.marks));
-  }
-  return ordered;
-}
 
 function PracticeStars({ average }: { average: number | null }) {
   const rating = Math.max(0, Math.min(5, Math.round((average ?? 0) * 2) / 2));
@@ -119,9 +93,8 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
   const [attemptFilter, setAttemptFilter] = useState('all');
   const [ratingFilter, setRatingFilter] = useState('any');
   const [stars, setStars] = useState('3');
-  const [catalog, setCatalog] = useState<{ subjectId: string; rows: GuidedQuestion[] }>();
-  const [catalogError, setCatalogError] = useState('');
-  const [catalogRetry, setCatalogRetry] = useState(0);
+  const [pagePosition, setPagePosition] = useState({ selection: '', page: 1 });
+  const [starting, setStarting] = useState(false);
   const [value, setValue] = useState<TutorQuestionSet>();
   const [queue, setQueue] = useState<QueuedQuestion[]>([]);
   const [deadline, setDeadline] = useState<number>();
@@ -170,43 +143,39 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
     return () => { cancelled = true; };
   }, [requestedSubject]);
 
-  useEffect(() => {
-    if (!subjectId) return;
-    let cancelled = false;
-    getGuidedQuestions(subjectId).then(rows => {
-      if (!cancelled) setCatalog({ subjectId, rows });
-    }).catch(cause => {
-      if (!cancelled) setCatalogError(message(cause));
-    });
-    return () => { cancelled = true; };
-  }, [subjectId, catalogRetry]);
-
   const subjects = options?.subjects ?? [];
   const subject = subjects.find(item => item.id === subjectId);
-  const rows = catalog?.subjectId === subjectId ? catalog.rows : [];
-  const papers = [...new Map(rows.map(row => [row.paperId, row.paperTitle]))]
-    .sort((a, b) => compareLabels(a[1], b[1]));
   const topics = subject?.topics ?? [];
   const selectedTopics = topics.filter(topic => topicRefs.includes(topic.topicRef));
-  const selectedPaper = papers.some(([id]) => id === source) ? source : papers[0]?.[0] ?? '';
+  const active = value?.status === 'active';
+  const papersQuery = useQuery({
+    queryKey: ['guided-practice-papers', subjectId],
+    queryFn: () => getGuidedPapers(subjectId),
+    enabled: Boolean(subjectId && mode === 'paper' && !active && !finished),
+    staleTime: 60_000,
+  });
+  const papers = papersQuery.data ?? [];
+  const selectedPaper = papers.some(paper => paper.id === source) ? source : '';
   const hasSelection = mode === 'topic' ? selectedTopics.length > 0 : Boolean(selectedPaper);
-  const sourceQuestions = rows.filter(row => mode === 'topic'
-    ? selectedTopics.some(topic => row.topicRefs.includes(topic.topicRef))
-    : row.paperId === selectedPaper);
-  const threshold = Number(stars);
-  const questions = sourceQuestions.filter(row => {
-    if (attemptFilter === 'attempted' && !row.attemptCount) return false;
-    if (attemptFilter === 'not-attempted' && row.attemptCount) return false;
-    if (ratingFilter === 'any') return true;
-    if (row.averageStars == null) return false;
-    return ratingFilter === 'below' ? row.averageStars < threshold : row.averageStars > threshold;
-  }).sort(compareQuestions);
-  const availableMarks = questions.reduce((total, question) => total + question.marks, 0);
+  const params = new URLSearchParams({ subjectId, attempt: attemptFilter, rating: ratingFilter, stars,
+    order: mode === 'topic' && order !== 'random' ? order : 'listed' });
+  if (mode === 'topic') for (const topic of selectedTopics) params.append('topicRef', topic.topicRef);
+  else if (selectedPaper) params.set('paperId', selectedPaper);
+  const selectionKey = params.toString();
+  const page = pagePosition.selection === selectionKey ? pagePosition.page : 1;
+  params.set('page', String(page));
+  const catalog = useQuery({
+    queryKey: ['guided-practice-selection', selectionKey, page],
+    queryFn: () => getGuidedQuestionPage(params),
+    enabled: Boolean(subjectId && hasSelection && !active && !finished && !starting),
+  });
+  const questions = catalog.data?.rows ?? [];
+  const matchingCount = catalog.data?.matchingCount ?? 0;
+  const availableMarks = catalog.data?.matchingMarks ?? 0;
+  const pageCount = Math.max(1, Math.ceil(matchingCount / (catalog.data?.pageSize ?? 25)));
   const bands = practiceDurationBands(subjectId, availableMarks);
   const durationChoice = bands.find(band => String(band.maximum) === duration) ?? bands[0];
   const queueMarks = queue.reduce((total, question) => total + question.marks, 0);
-  const active = value?.status === 'active';
-
   async function run(operation: () => Promise<void>) {
     if (actionLock.current) return false;
     actionLock.current = true;
@@ -224,8 +193,7 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
     }
   }
 
-  function begin(ordered: QueuedQuestion[], index = 0, minutes?: number) {
-    return run(async () => {
+  async function openQueue(ordered: QueuedQuestion[], index = 0, minutes?: number) {
       if (!ordered[index]) return;
       const current = await startGuidedSession(subjectId, crypto.randomUUID());
       setSession(current);
@@ -244,17 +212,30 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
       setPosition(index);
       setGuidance({});
       setValue(started);
+  }
+
+  function startWith(operation: () => Promise<void>) {
+    return run(async () => {
+      setStarting(true);
+      try {
+        await operation();
+      } finally {
+        setStarting(false);
+      }
     });
   }
 
+  function begin(ordered: QueuedQuestion[], index = 0, minutes?: number) {
+    return startWith(() => openQueue(ordered, index, minutes));
+  }
+
   function startSelection() {
-    const ordered = orderQuestions(questions, mode === 'topic' ? order : 'listed');
-    const selected = durationChoice ? fitPracticeDuration(ordered, durationChoice.maximum) : ordered;
-    if (!selected.length) {
-      setError('No whole question fits this duration. Choose a longer range or open an individual question.');
-      return;
-    }
-    void begin(selected, 0, durationChoice?.maximum);
+    void startWith(async () => {
+      const { queue } = await getGuidedQueue(params, durationChoice?.maximum ?? availableMarks,
+        mode === 'topic' ? order : 'listed');
+      if (!queue.length) throw new Error('No whole question fits this duration. Choose a longer range or open an individual question.');
+      await openQueue(queue, 0, durationChoice?.maximum);
+    });
   }
 
   function send(text: string, file?: File) {
@@ -277,7 +258,7 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         notify('Well done! You earned full marks');
       }
       if (updated?.reward) {
-        setCatalogRetry(count => count + 1);
+        void queryClient.invalidateQueries({ queryKey: ['guided-practice-selection'], refetchType: 'none' });
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.state });
       }
       if (text === 'Give me a hint' || text === 'Explain the method') {
@@ -333,7 +314,7 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         {value?.question && <div><dt>Source</dt><dd>{value.question.sourceLabel}</dd></div>}
       </dl>
     </details>}
-    {!active && !finished && <section className="panel guided-practice-card" aria-labelledby="guided-practice-title">
+    {!active && !finished && !starting && <section className="panel guided-practice-card" aria-labelledby="guided-practice-title">
       <header>
         <h2 id="guided-practice-title">Guided Tutor</h2>
         <p>Work through released past-paper questions with AI hints, methods and feedback on your answers.</p>
@@ -342,7 +323,7 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
       {subjects.length > 0 && <div className="practice-selectors">
         <Picker label="Subject" value={subjectId} placeholder="Choose a subject" disabled={busy || active}
           options={subjects.map(item => ({ value: item.id, label: item.name }))}
-          onChange={id => { setSubjectId(id); setSource(''); setTopicRefs([]); setDuration(''); setCatalogError(''); }} />
+          onChange={id => { setSubjectId(id); setSource(''); setTopicRefs([]); setDuration(''); }} />
         <Picker label="Practise by" value={mode} disabled={busy || active}
           options={[{ value: 'topic', label: 'Topic' }, { value: 'paper', label: 'Past paper' }]}
           onChange={next => { setMode(next === 'paper' ? 'paper' : 'topic'); setSource(''); setDuration(''); }} />
@@ -372,14 +353,28 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         ) : (
           <Picker label="Past paper" value={selectedPaper}
             disabled={busy || active || !papers.length}
-            placeholder={!subjectId ? 'Choose a subject first' : catalog?.subjectId === subjectId ? 'No options available' : 'Loading…'}
-            options={papers.map(([id, title]) => ({ value: id, label: title }))}
+            placeholder={!subjectId ? 'Choose a subject first' : papersQuery.isPending ? 'Loading papers…' : papers.length ? 'Choose a past paper' : 'No papers available'}
+            options={papers.map(({ id, title }) => ({ value: id, label: title }))}
             onChange={setSource} />
         )}
       </div>}
       {error && <div role="alert" className="error">{error}</div>}
     </section>}
 
+    {starting && (
+      <section className="grid min-h-[55svh] place-items-center px-4" aria-busy="true">
+        <div role="status" className="grid w-full max-w-sm justify-items-center gap-3 rounded-xl border border-border bg-card px-6 py-5 text-center shadow-sm">
+          <strong id="practice-starting-label" className="text-base font-semibold text-foreground">
+            Loading your Practice session…
+          </strong>
+          <div role="progressbar" aria-labelledby="practice-starting-label"
+            className="relative h-2 w-full overflow-hidden rounded-full bg-primary/15">
+            <span aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-primary motion-safe:animate-[practice-loading_1.15s_ease-in-out_infinite_alternate]" />
+          </div>
+        </div>
+      </section>
+    )}
     {active && value && <>
       <div className="practice-session-progress" ref={progressRef}>
         {queue.length > 0 && <output className="practice-result-count">Question {position + 1} of {queue.length} · {queueMarks} marks</output>}
@@ -417,13 +412,13 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         </table>
       </div>
     </section>}
-    {!active && !finished && Boolean(subjectId || value?.status === 'completed') && (
+    {!active && !finished && !starting && Boolean(subjectId || value?.status === 'completed') && (
       <section className="panel guided-practice-card" aria-labelledby="guided-practice-questions">
         <header className="practice-question-heading">
           <h3 id="guided-practice-questions">Released questions</h3>
-          {hasSelection && catalog?.subjectId === subjectId && (
+          {hasSelection && catalog.data && (
             <output className="practice-result-count">
-              {questions.length} of {sourceQuestions.length} questions and subparts · {availableMarks} marks
+              {matchingCount} of {catalog.data.availableCount} questions and subparts · {availableMarks} marks
             </output>
           )}
         </header>
@@ -431,13 +426,14 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         <output>You’ve reached the end of this selection.</output>}
       {value?.status === 'completed' && queue[position + 1] &&
         <Button disabled={busy} onClick={() => void begin(queue, position + 1)}>Retry opening next question</Button>}
-      {catalogError ? <div role="alert" className="error">{catalogError}{' '}
-        <Button variant="outline" onClick={() => { setCatalogError(''); setCatalogRetry(count => count + 1); }}>Retry</Button>
-      </div> : subjectId && catalog?.subjectId !== subjectId && <output>Loading released questions…</output>}
-      {!catalogError && catalog?.subjectId === subjectId && !hasSelection && (
-        <p>{(mode === 'topic' ? topics.length : papers.length) ? (mode === 'topic' ? 'Choose one or more topics to see their questions.' : 'Choose a past paper to see its questions.') : 'No released questions are available for this selection.'}</p>
-      )}
-      {sourceQuestions.length > 0 && <div className="practice-selectors practice-question-filters">
+      {catalog.isError ? <div role="alert" className="error">{message(catalog.error)}{' '}
+        <Button variant="outline" onClick={() => void catalog.refetch()}>Retry</Button>
+      </div> : hasSelection && catalog.isPending && <output>Loading released questions…</output>}
+      {mode === 'paper' && papersQuery.isError && <div role="alert" className="error">{message(papersQuery.error)}{' '}
+        <Button variant="outline" onClick={() => void papersQuery.refetch()}>Retry papers</Button>
+      </div>}
+      {!hasSelection && <p>{mode === 'topic' ? 'Choose one or more topics to see their questions.' : 'Choose a past paper to see its questions.'}</p>}
+      {hasSelection && <div className="practice-selectors practice-question-filters">
         <Picker label="Attempt status" value={attemptFilter} onChange={setAttemptFilter}
           options={[{ value: 'all', label: 'All questions' }, { value: 'attempted', label: 'Attempted' },
             { value: 'not-attempted', label: 'Not attempted' }]} />
@@ -446,7 +442,7 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
         {ratingFilter !== 'any' && <Picker label="Star threshold" value={stars} onChange={setStars}
           options={Array.from({ length: 11 }, (_, i) => ({ value: String(i / 2), label: `${i / 2} stars` }))} />}
       </div>}
-      {sourceQuestions.length > 0 && !questions.length && <p>No questions match your filters.</p>}
+      {catalog.data && matchingCount === 0 && <p>No released questions match your selection and filters.</p>}
       {questions.length > 0 && <>
         <div className="practice-start-controls">
           {mode === 'topic' && <Picker label="Question order" value={order} disabled={busy}
@@ -484,6 +480,13 @@ export function GuidedPractice({ requestedSubject, notify }: { requestedSubject?
             </tr>)}</tbody>
           </table>
         </div>
+        {pageCount > 1 && <nav className="table-pagination" aria-label="Practice question pages">
+          <Button variant="outline" disabled={busy || page <= 1}
+            onClick={() => setPagePosition({ selection: selectionKey, page: page - 1 })}>Previous</Button>
+          <span>Page {page} of {pageCount}</span>
+          <Button variant="outline" disabled={busy || page >= pageCount}
+            onClick={() => setPagePosition({ selection: selectionKey, page: page + 1 })}>Next</Button>
+        </nav>}
       </>}
       </section>
     )}
