@@ -297,6 +297,10 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
         return feedback(request)
 
     monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
+    monkeypatch.setattr('app.services.shared_practice_help.AIAccountRouter.generate',
+        lambda self, request, **kwargs: AIResult(
+            request.output_type(guidance='Look carefully at how many spots appear.'),
+            'fixture', 'fixture-guidance', None, AIUsage(10, 20, 30), 1, 1))
     stale = client.post(guided_root + '/agent-turns', headers=headers, json={
         'message': 'My answer: stale', 'requestKey': uuid.uuid4().hex, 'guidedSetRef': 'another-set',
     })
@@ -339,6 +343,13 @@ def test_guided_practice_catalog_exact_selection_and_ai_feedback(auth_client, mo
     db.add_all(CommunityFollow(follower_id=viewer, followed_id=child.id) for viewer in viewers[:2])
     db.commit()
     assert guided_send('Next question', guided_ref=guided_ref, complete=True)['practiceSet']['status'] == 'completed'
+    history_path = f'{guided_root}/question-set/{guided_ref}/review'
+    reviewed = client.get(history_path)
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()['status'] == 'completed'
+    assert reviewed.json()['answer'] == answer['answer']
+    assert reviewed.json()['feedback'] == answer['feedback']
+    assert client.get(f'{guided_root}/question-set/unknown/review').status_code == 404
     post, = community.practice_feed(db, viewers[0], 1)['posts']
     assert post['author'] == 'Practice author'
     assert community.practice_feed(db, viewers[2], 1)['posts'] == []
@@ -503,13 +514,15 @@ def test_guided_feedback_pilot_preserves_hint_and_awards_xp_once(auth_client, mo
         return response.json()
 
     def invoke(db, settings, principal, request, operation, generator):
-        if request.prompt_name == 'guided_past_paper_model_answer':
+        if request.prompt_name == 'shared-practice-reveal':
             return AIResult(request.output_type(answer='One spot means the substance is pure.'),
                             'fixture', 'fixture-answer', None, AIUsage(10, 20, 30), 1, 1)
         return AIResult(request.output_type(guidance='Look carefully at how many spots appear.'),
                         'fixture', 'fixture-guidance', None, AIUsage(10, 20, 30), 1, 1)
 
     monkeypatch.setattr('app.services.tutor_agent._invoke', invoke)
+    monkeypatch.setattr('app.services.shared_practice_help.AIAccountRouter.generate',
+        lambda self, request, **kwargs: invoke(db, None, None, request, None, None))
     first = start_question()
     hint = turn('Give me a hint', first)
     path = '/api/v1/practice/feedback'
@@ -608,3 +621,66 @@ def test_practice_tutor_reuses_teaching_and_keeps_turns_separate(auth_client, mo
     reviewed = client.get('/api/v1/admin/practice/feedback/' + report.json()['id']).json()
     assert reviewed['context']['exchanges'][-1]['studentMessage'] == 'Why does it work?'
     assert reviewed['context']['exchanges'][-1]['text'] == follow.json()['content']
+
+
+@pytest.mark.integration
+def test_shared_help_cross_student_cache_and_month_close(auth_client, monkeypatch):
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from app.models import AIInvocation, SharedPracticeHelp, StudentCoinEvent, StudentProfile, StudentProgression, StudentSubject, User
+    from app.services import shared_practice_help
+
+    client, admin_headers, db, root, child, topic, *_ = _ready(auth_client, monkeypatch)
+    assert client.post(root + '/questions/1/chat-release', headers=admin_headers,
+                       json={'partLabel': 'a', 'revision': 1, 'confirmSelfContained': True}).status_code == 200
+    profile = db.get(StudentProfile, child.id)
+    other = User(username=f'second-{uuid.uuid4().hex}', display_name='Second learner',
+                 role='student', password_hash=child.password_hash, must_change_password=False)
+    db.add(other)
+    db.flush()
+    db.add(StudentProfile(student_id=other.id, parent_id=profile.parent_id, past_paper_chat_enabled=True))
+    db.flush()
+    db.add_all([StudentSubject(student_id=other.id, subject_id='chemistry'),
+                StudentProgression(student_id=other.id, course_id='igcse', grade=10, term=1, is_current=True)])
+    db.commit()
+    requests = []
+
+    def generate(self, request, **kwargs):
+        requests.append(json.loads(request.task))
+        return AIResult(request.output_type(guidance='Think about what each spot represents.'),
+                        'fixture', 'fixture-shared', None, AIUsage(10, 20, 30), 1, 1)
+
+    monkeypatch.setattr('app.services.shared_practice_help.AIAccountRouter.generate', generate)
+    monkeypatch.setattr('app.services.student_coins.estimate', lambda *args: '0.02')
+    for learner in (child, other):
+        headers, _ = _login_student(client, learner, topic)
+        guided = open_guided_session(client, headers)
+        released, = client.get('/api/v1/tutoring/guided-practice/catalog?subjectId=chemistry').json()
+        question = client.post(guided + '/question-set', headers=headers, json={
+            'releaseId': released['releaseId'], 'requestKey': uuid.uuid4().hex,
+        }).json()
+        times = 2 if learner.id == child.id else 1
+        for _ in range(times):
+            result = client.post(guided + '/agent-turns', headers=headers, json={
+                'message': 'Give me a hint', 'guidedSetRef': question['setRef'], 'requestKey': uuid.uuid4().hex,
+            })
+            assert result.status_code == 200, result.text
+            assert 'what each spot represents' in result.json()['content']
+    assert len(requests) == 1
+    entry = db.scalar(select(SharedPracticeHelp))
+    call = db.get(AIInvocation, entry.invocation_id)
+    assert call.actor_id is None
+    assert not db.scalar(select(StudentCoinEvent).where(StudentCoinEvent.student_id.in_((child.id, other.id))))
+    expected = {child.id: Decimal('0.01'), other.id: Decimal('0.01')}
+    assert dict(shared_practice_help.split(db, entry)) == expected
+    assert shared_practice_help.month_of(datetime(2026, 12, 31, 18, 30, tzinfo=timezone.utc)) == '2027-01'
+    next_year = datetime(2100, 1, 1, tzinfo=timezone.utc)
+    shared_practice_help.close_months(db, next_year)
+    shared_practice_help.close_months(db, next_year)
+    assert entry.closed and dict(shared_practice_help.split(db, entry)) == expected
+    _, username, password = auth_client
+    client.post('/api/v1/auth/login', json={'username': username, 'password': password})
+    report = client.get('/api/v1/admin/ai-coins/monthly-costs?period=all')
+    assert report.status_code == 200, report.text
+    assert Decimal(report.json()['overall']['sharedUsd']) >= Decimal('0.02')
+    assert report.json()['overall']['combinedRate'] is None

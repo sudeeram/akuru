@@ -2057,3 +2057,38 @@ class PracticeFeedback(Base):
         Index("uq_practice_feedback_xp", "student_id", "question_id", "part_label", unique=True,
               postgresql_where=text("xp_awarded")),
     )
+
+
+class SharedPracticeHelp(Base):
+    __tablename__ = "shared_practice_help"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    release_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    action: Mapped[str] = mapped_column(String(10))
+    inputs: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(16))
+    active: Mapped[bool] = mapped_column(Boolean)
+    response: Mapped[str | None] = mapped_column(Text)
+    invocation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ai_invocations.id", ondelete="RESTRICT"))
+    first_month: Mapped[str | None] = mapped_column(String(7))
+    closed: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        Index("uq_shared_practice_help_active", "fingerprint", unique=True, postgresql_where=text("active")),
+    )
+
+
+class SharedPracticeDelivery(Base):
+    __tablename__ = "shared_practice_deliveries"
+    help_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shared_practice_help.id", ondelete="CASCADE"), primary_key=True)
+    set_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tutor_question_sets.id", ondelete="CASCADE"), primary_key=True)
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    month: Mapped[str] = mapped_column(String(7))
+
+
+class SharedPracticeAllocation(Base):
+    __tablename__ = "shared_practice_allocations"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    help_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("shared_practice_help.id", ondelete="RESTRICT"), index=True)
+    student_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    usd: Mapped[str] = mapped_column(String(64))

@@ -723,7 +723,7 @@ export function Portal() {
             </Link>
           ) : !parent && !operator ? (
             <>
-            {wallet.data && <StudentRewards wallet={wallet.data} updatedAt={wallet.dataUpdatedAt} />}
+            {wallet.data && <StudentRewards wallet={wallet.data} />}
             <CommunityNotificationButton
               actorRef={data.user.id}
               open={() => navigateTo('/student/community?section=feed')}

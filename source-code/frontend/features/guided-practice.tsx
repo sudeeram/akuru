@@ -1,3 +1,4 @@
+import { api } from '@/api';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Star } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,6 +17,8 @@ import { Picker } from './shared';
 import { PracticeTutorDrawer } from './practice-tutor-drawer';
 import { PracticeFeedbackControl, usePracticeFeedbackAccess } from './practice-feedback';
 import { TutorQuestionSetCard } from './tutor-question-set-card';
+
+const allTopicsOption = '__all_practice_topics__';
 
 type Order = 'listed' | 'random' | 'marks-ascending' | 'marks-descending';
 const message = (error: unknown) => error instanceof Error ? error.message : 'Guided practice could not complete that request.';
@@ -99,7 +102,7 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
   const [mode, setMode] = useState<'topic' | 'paper'>('topic');
   const [source, setSource] = useState('');
   const [topicRefs, setTopicRefs] = useState<string[]>([]);
-  const [order, setOrder] = useState<Order>('listed');
+  const [order, setOrder] = useState<Order>('random');
   const [duration, setDuration] = useState('');
   const [attemptFilter, setAttemptFilter] = useState('all');
   const [ratingFilter, setRatingFilter] = useState('any');
@@ -112,6 +115,8 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
   const [pausedRemaining, setPausedRemaining] = useState<number>();
   const [resumeOnAction, setResumeOnAction] = useState(false);
   const [position, setPosition] = useState(0);
+  const [reviewIndex, setReviewIndex] = useState<number>();
+
   const [guidance, setGuidance] = useState<Record<string, string>>({});
   const [results, setResults] = useState<PracticeResult[]>([]);
   const [runTopics, setRunTopics] = useState<string[]>([]);
@@ -227,6 +232,7 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
       setResumeOnAction(false);
       setQueue(runQueue);
       setPosition(index);
+      setReviewIndex(undefined);
       setGuidance({});
       setValue(started);
   }
@@ -255,9 +261,18 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
     });
   }
 
+  const reviewing = reviewIndex !== undefined && reviewIndex < position;
+  const displayedPosition = reviewing ? reviewIndex : position;
+  const previousRef = reviewing ? results[reviewIndex]?.setRef : undefined;
+  const previous = useQuery({
+    queryKey: ['guided-question-review', session?.sessionRef, previousRef],
+    enabled: Boolean(session?.sessionRef && previousRef),
+    queryFn: () => api<TutorQuestionSet>(`${guidedSessionPath(session!.sessionRef)}/question-set/${previousRef}/review`),
+  });
+
   function feedbackSaved(xp: number) {
     if (xp) void queryClient.invalidateQueries({ queryKey: ['student-wallet'] });
-    notify(xp ? 'Thanks for your feedback! +10 XP' : 'Thanks for your feedback!');
+    notify(xp ? `Thanks for your feedback! +${xp} XP` : 'Thanks for your feedback!');
   }
 
   function updateTimer(pause: boolean, automatic = false) {
@@ -298,6 +313,9 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
         ? await submitGuidedWorking(session.sessionRef, value.setRef, text.replace(/^My answer:\s*/i, ''), file)
         : await sendGuidedAction(session.sessionRef, value.setRef, text, text === 'Next question' && !nextItem);
       let updated = response.practiceSet;
+      if (text === 'Show answer' && updated?.itemStatus !== 'revealed') {
+        throw new Error(response.content || 'The answer is being prepared. Try again shortly.');
+      }
       if (text.startsWith('My answer:') && updated?.answer == null) {
         throw new Error(response.content || 'Your answer could not be saved. Try again.');
       }
@@ -378,9 +396,19 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
         {mode === 'topic' ? (
           <div className="picker">
             <label htmlFor="practice-topics">Topics</label>
-            <Select multiple value={selectedTopics.map(topic => topic.topicRef)}
+            <Select multiple value={[
+              ...(topics.length > 0 && selectedTopics.length === topics.length ? [allTopicsOption] : []),
+              ...selectedTopics.map(topic => topic.topicRef),
+            ]}
               disabled={busy || active || !topics.length}
-              onValueChange={(refs) => setTopicRefs(refs)}>
+              onValueChange={refs => {
+                const allSelected = topics.length > 0 && selectedTopics.length === topics.length;
+                if (refs.includes(allTopicsOption) !== allSelected) {
+                  setTopicRefs(allSelected ? [] : topics.map(topic => topic.topicRef));
+                } else {
+                  setTopicRefs(refs.filter(ref => ref !== allTopicsOption));
+                }
+              }}>
               <SelectTrigger id="practice-topics">
                 <SelectValue>
                   {selectedTopics.length === 1 ? selectedTopics[0].title
@@ -389,6 +417,12 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
                 </SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
+                <SelectItem value={allTopicsOption} showIndicator={false} className="border-b border-border font-semibold">
+                  <span className="practice-topic-checkbox" aria-hidden="true">
+                    {topics.length > 0 && selectedTopics.length === topics.length && <Check className="size-3" />}
+                  </span>
+                  Select All Topics
+                </SelectItem>
                 {topics.map(topic => <SelectItem key={topic.topicRef} value={topic.topicRef} showIndicator={false}>
                   <span className="practice-topic-checkbox" aria-hidden="true">
                     {topicRefs.includes(topic.topicRef) && <Check className="size-3" />}
@@ -425,11 +459,32 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
     )}
     {active && value && <>
       <div className="practice-session-progress" ref={progressRef}>
-        {queue.length > 0 && <output className="practice-result-count">Question {position + 1} of {queue.length} · {queueMarks} marks</output>}
+        {queue.length > 0 && <output className="practice-result-count">Question {displayedPosition + 1} of {queue.length} · {queueMarks} marks</output>}
         {deadline !== undefined && <PracticeCountdown key={deadline} deadline={deadline} pausedRemaining={pausedRemaining} busy={busy} toggle={() => updateTimer(pausedRemaining === undefined)} />}
-        {value.question && <PracticeTutorDrawer key={value.setRef} setRef={value.setRef} busy={busy}
+        {!reviewing && value.question && <PracticeTutorDrawer key={value.setRef} setRef={value.setRef} busy={busy}
           onOpen={() => updateTimer(true, true)} />}
       </div>
+      {queue.length > 1 && <nav aria-label="Practice question navigation" className="my-2 flex flex-wrap items-center justify-between gap-2">
+        <Button type="button" variant="outline" disabled={busy || displayedPosition === 0 || !results[displayedPosition - 1]?.setRef}
+          onClick={() => setReviewIndex(displayedPosition - 1)}>Previous Question</Button>
+        <Button type="button" variant="outline" disabled={busy || (!reviewing &&
+          (!queue[position + 1] || !['feedback', 'revealed', 'skipped'].includes(value.itemStatus)))}
+          onClick={() => {
+            if (reviewing) {
+              const next = displayedPosition + 1;
+              setReviewIndex(next < position ? next : undefined);
+            } else void send('Next question');
+          }}>Next Question</Button>
+      </nav>}
+      {reviewing && <>
+        {previous.isPending && <output>Loading previous question…</output>}
+        {previous.error && <p role="alert">{message(previous.error)}</p>}
+        {previous.data && <TutorQuestionSetCard key={previous.data.setRef} value={previous.data}
+          busy={false} send={send} reviewing
+          workingUrl={session && `/api/v1/${guidedSessionPath(session.sessionRef)}/question-set/${previous.data.setRef}/working`} />}
+        {canReport && previousRef && <PracticeFeedbackControl key={previousRef} setRef={previousRef} saved={feedbackSaved} />}
+      </>}
+      <div hidden={reviewing}>
       <TutorQuestionSetCard key={value.setRef} value={value} busy={busy} send={send}
         nextLabel={queue[position + 1] ? 'Next question' : 'Complete practice'}
         help={Object.keys(guidance).length > 0 && <div className="guided-help-output" aria-live="polite">
@@ -443,6 +498,7 @@ export function GuidedPractice({ actorRef, requestedSubject, notify }: { actorRe
         allowWorkingUpload
         workingUrl={session && `/api/v1/${guidedSessionPath(session.sessionRef)}/question-set/${value.setRef}/working`} />
       {canReport && value.question && <PracticeFeedbackControl key={value.setRef} setRef={value.setRef} saved={feedbackSaved} />}
+      </div>
     </>}
 
     {error && (active || finished) && <div role="alert" className="error">{error}</div>}

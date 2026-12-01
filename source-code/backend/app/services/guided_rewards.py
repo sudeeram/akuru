@@ -135,11 +135,11 @@ def totals(db, students):
 
     totals = dict(db.execute(select(GuidedPracticeAttempt.student_id, func.sum(GuidedPracticeAttempt.xp))
         .where(GuidedPracticeAttempt.student_id.in_(students)).group_by(GuidedPracticeAttempt.student_id)).all())
-    awards = db.execute(select(PracticeFeedback.student_id, func.count())
+    awards = db.execute(select(PracticeFeedback.student_id, func.sum(func.coalesce(PracticeFeedback.context["bonusXp"].as_integer(), 10)))
         .where(PracticeFeedback.student_id.in_(students), PracticeFeedback.xp_awarded.is_(True))
         .group_by(PracticeFeedback.student_id))
-    for student_id, count in awards:
-        totals[student_id] = totals.get(student_id, 0) + count * 10
+    for student_id, xp in awards:
+        totals[student_id] = totals.get(student_id, 0) + xp
     return totals
 
 
@@ -164,12 +164,12 @@ def today_activity(db, student_id, now=None):
         if subject_id:
             subjects[subject_id] = subjects.get(subject_id, 0) + count
     feedback_day = func.date(func.timezone("UTC", PracticeFeedback.created_at))
-    feedback = db.execute(select(feedback_day, func.count()).where(
+    feedback = db.execute(select(feedback_day, func.sum(func.coalesce(PracticeFeedback.context["bonusXp"].as_integer(), 10))).where(
         PracticeFeedback.student_id == student_id, PracticeFeedback.xp_awarded.is_(True),
         PracticeFeedback.created_at >= start, PracticeFeedback.created_at <= now,
     ).group_by(feedback_day))
-    for date, count in feedback:
-        xp_by_day[date] += count * 10
+    for date, xp in feedback:
+        xp_by_day[date] += xp
     return {
         "totalXp": totals(db, [student_id]).get(student_id, 0),
         "dailyXp": [{"date": date.isoformat(), "xp": xp} for date, xp in xp_by_day.items()],

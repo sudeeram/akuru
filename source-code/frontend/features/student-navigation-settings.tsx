@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '@/api';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 
 const groups = [
@@ -31,11 +32,19 @@ export function StudentNavigationSettings({ actor }: { actor: string }) {
       <h2 id="student-navigation-heading">Student navigation</h2>
       <p>Choose which links each student category sees in its menu. Saved links continue to work.</p>
     </header>
-    <label>Student category
-      <select value={category} disabled={save.isPending} onChange={event => setCategory(event.target.value)}>
-        <option value="student">Students</option><option value="premier">Premier Students</option>
-      </select>
-    </label>
+    <div className="grid w-full max-w-56 gap-1.5">
+      <label htmlFor="student-navigation-category">Student category</label>
+      <Select value={category} disabled={save.isPending}
+        onValueChange={value => { if (value) setCategory(value); }}>
+        <SelectTrigger id="student-navigation-category" size="sm" className="w-full">
+          <SelectValue>{category === 'premier' ? 'Premier Students' : 'Students'}</SelectValue>
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false}>
+          <SelectItem value="student">Students</SelectItem>
+          <SelectItem value="premier">Premier Students</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
     {settings.isPending && <output>Loading navigation settings…</output>}
     {settings.error && <p className="error" role="alert">{errorMessage(settings.error)}</p>}
     {settings.data && <div className="student-navigation-groups">

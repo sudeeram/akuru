@@ -196,8 +196,9 @@ export interface Schemas {
   "PortalStateResponse": { "user": Schemas["UserResponse"]; "catalog": Schemas["PortalCatalogResponse"]; "accounts": Array<Schemas["AccountSummaryResponse"]>; "subjects": Array<Schemas["SubjectPresentationResponse"]>; "students": Array<Schemas["StudentResponse"]>; "drafts"?: { [key: string]: unknown; }; "questions"?: Array<{ [key: string]: unknown; }>; "attempts"?: Array<{ [key: string]: unknown; }>; "todayActivity"?: Schemas["StudentTodayActivityResponse"] | null; "assignments"?: Array<{ [key: string]: unknown; }>; "documents"?: Array<{ [key: string]: unknown; }>; "exams"?: Array<{ [key: string]: unknown; }>; "assessmentBlueprints"?: Array<{ [key: string]: unknown; }>; "officialPapers"?: Array<{ [key: string]: unknown; }>; "reviews"?: Array<{ [key: string]: unknown; }>; "plans"?: { [key: string]: unknown; }; "mastery"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; "masteryGroups"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; "recommendations"?: { [key: string]: Array<{ [key: string]: unknown; }>; }; };
   "PotometerFacts": { "kind": "bubble_potometer"; "measurement": "water_uptake_proxy"; };
   "PracticeFeedbackAccess": { "enabled": boolean; };
+  "PracticeFeedbackDetail": { "sentiment"?: "good" | "improve" | null; "comment"?: string; };
   "PracticeFeedbackReview": { "status": "new" | "in_review" | "resolved"; "note"?: string; };
-  "PracticeFeedbackSubmission": { "setRef": string; "rating": number; "areas"?: Array<"question" | "visual" | "hint" | "method" | "answer" | "scoring" | "tutor" | "other">; "comment"?: string; "responseRef"?: string | null; };
+  "PracticeFeedbackSubmission": { "setRef": string; "rating": number; "areas"?: Array<"question" | "visual" | "hint" | "method" | "answer" | "scoring" | "tutor" | "other">; "comment"?: string; "details"?: { [key: string]: Schemas["PracticeFeedbackDetail"]; }; "responseRef"?: string | null; };
   "PreparedReviewRequest": { "contentHash": string; "confirmWholeDocument": boolean; "decisions"?: { [key: string]: string; }; };
   "ProgressionPairResponse": { "grade": string; "term": string; };
   "ProgressionResponse": { "grade": string; "term": string; };
@@ -269,6 +270,7 @@ export interface Schemas {
   "ScoreBand": { "pointId": string; "marks": number; };
   "ScoreBandGroup": { "id": string; "bands": Array<Schemas["ScoreBand"]>; };
   "SeedPaperReview": { "draftBank": { [key: string]: unknown; }; "coverageTriage"?: { [key: string]: unknown; } | null; "provenance"?: Array<Schemas["AnalysisProvenance"]>; };
+  "SharedHelpReview": { "action": "retire" | "replace"; "reason": string; "response"?: string | null; };
   "SourceAccuracy": { "role": "paper" | "scheme" | "report"; "status": "checked" | "not_checked" | "not_available" | "no_comment"; "percent"?: number | null; "pages"?: Array<number>; "reasons": Array<string>; };
   "SourceIssue": { "id"?: string; "kind": "extraction" | "source_discrepancy" | "report_guidance"; "role": "paper" | "scheme" | "report"; "pages": Array<number>; "description": string; };
   "SourceLocation": { "page": number; "blockId": string; "boundingBox"?: { [key: string]: unknown; }; };
@@ -397,6 +399,7 @@ export interface ApiOperations {
   "POST /api/v1/admin/ai-accounts": { request: Schemas["AIAccountWriteRequest"]; response: Schemas["AIAccountResponse"] };
   "POST /api/v1/admin/ai-accounts/{credential_alias}": { request: Schemas["AIAccountWriteRequest"]; response: Schemas["AIAccountResponse"] };
   "GET /api/v1/admin/ai-coins/costs": { request: unknown; response: unknown };
+  "GET /api/v1/admin/ai-coins/monthly-costs": { request: unknown; response: unknown };
   "GET /api/v1/admin/course-readiness/{course_id}/{subject_id}": { request: unknown; response: unknown };
   "POST /api/v1/admin/course-subjects/{course_id}/{subject_id}": { request: unknown; response: unknown };
   "GET /api/v1/admin/curriculum-plans/{subject_id}": { request: unknown; response: Schemas["CurriculumPlanResponse"] };
@@ -460,6 +463,9 @@ export interface ApiOperations {
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/visual-crops": { request: unknown; response: Array<Schemas["ReviewCropResponse"]> };
   "POST /api/v1/admin/official-paper-reviews/{paper_id}/visual-crops": { request: Schemas["CreateReviewCrop"]; response: Schemas["ReviewCropResponse"] };
   "GET /api/v1/admin/official-paper-reviews/{paper_id}/worked-answer-capabilities": { request: unknown; response: unknown };
+  "GET /api/v1/admin/practice-help": { request: unknown; response: unknown };
+  "GET /api/v1/admin/practice-help/{entry_id}": { request: unknown; response: unknown };
+  "PATCH /api/v1/admin/practice-help/{entry_id}": { request: Schemas["SharedHelpReview"]; response: unknown };
   "GET /api/v1/admin/practice/feedback": { request: unknown; response: unknown };
   "GET /api/v1/admin/practice/feedback/access/{account_ref}": { request: unknown; response: unknown };
   "POST /api/v1/admin/practice/feedback/access/{account_ref}": { request: Schemas["PracticeFeedbackAccess"]; response: unknown };
@@ -662,6 +668,8 @@ export interface ApiOperations {
   "POST /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set": { request: Schemas["GuidedPracticeStart"]; response: Schemas["TutorQuestionSetState"] };
   "GET /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/assets/{asset_id}": { request: unknown; response: unknown };
   "POST /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/{set_ref}/answer-with-working": { request: Schemas["GuidedWorkingSubmission"]; response: Schemas["TutorAgentTurnResponse"] };
+  "GET /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/{set_ref}/review": { request: unknown; response: Schemas["TutorQuestionSetState"] };
+  "GET /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/{set_ref}/review/assets/{asset_id}": { request: unknown; response: unknown };
   "GET /api/v1/tutoring/guided-practice/sessions/{session_ref}/question-set/{set_ref}/working": { request: unknown; response: unknown };
   "GET /api/v1/tutoring/history/safety-events": { request: unknown; response: Schemas["SafetyEventListResponse"] };
   "GET /api/v1/tutoring/history/summaries": { request: unknown; response: Schemas["TutorSummaryListResponse"] };

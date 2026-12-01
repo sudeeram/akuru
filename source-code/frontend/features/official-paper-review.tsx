@@ -1,4 +1,5 @@
 'use client';
+import { SavedPracticeHelp } from './shared-practice-help';
 import { QuestionTableReview } from './question-table-review';
 import { DeveloperReviewTools } from './developer-review-tools';
 import { DeterministicValidation } from './deterministic-validation';
@@ -2535,6 +2536,7 @@ export function OfficialPaperReview({
                     }}
                   />
                 )}
+                {number && revision > 0 && <SavedPracticeHelp key={`${paperId}-${number}`} paperId={paperId} number={number} />}
                 <DashboardCard
                   title="Question visuals"
                   description="Check the crop and assign each visual to the parts that need it."

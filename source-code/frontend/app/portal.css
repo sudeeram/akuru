@@ -2166,7 +2166,6 @@
   padding: .5rem 0;
 }
 
-.practice-feedback-faces,
 .practice-feedback-areas {
   display: flex;
   flex-wrap: wrap;
@@ -2174,27 +2173,22 @@
   margin-block: .5rem;
 }
 
-.practice-feedback-faces label {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  text-align: center;
-  padding: .4rem;
-  border: 1px solid currentColor;
-  border-radius: .45rem;
-  cursor: pointer;
-}
-
-.practice-feedback-faces label:has(input:checked) {
-  outline: 2px solid currentColor;
-  outline-offset: 1px;
-}
-
-.practice-feedback-faces span {
-  font-size: 1.35rem;
-}
-
 .practice-feedback-visual {
   max-width: min(100%, 34rem);
   height: auto;
+}
+
+
+/* Compact inline feedback overrides the global form control height. */
+.practice-feedback-control input.feedback-comment-input {
+  background-color: white !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 6px;
+  font-size: 14px !important;
+  line-height: 20px !important;
+}
+
+.practice-feedback-control td label > input[type="checkbox"] {
+  margin-inline-end: 0.625rem !important;
 }

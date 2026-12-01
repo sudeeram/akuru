@@ -31,12 +31,19 @@ Area = Literal["question", "visual", "hint", "method", "answer", "scoring", "tut
 Status = Literal["new", "in_review", "resolved"]
 
 
+class PracticeFeedbackDetail(BaseModel):
+    model_config = {"extra": "forbid"}
+    sentiment: Literal["good", "improve"] | None = None
+    comment: str = Field("", max_length=500)
+
+
 class PracticeFeedbackSubmission(BaseModel):
     model_config = {"extra": "forbid"}
     setRef: str = Field(min_length=1, max_length=56)
     rating: int = Field(ge=1, le=5, strict=True)
     areas: list[Area] = Field(default_factory=list, max_length=8)
     comment: str = Field("", max_length=2000)
+    details: dict[Area, PracticeFeedbackDetail] = Field(default_factory=dict)
     responseRef: str | None = Field(None, max_length=48)
 
 
@@ -120,6 +127,22 @@ def _exchanges(db, row):
                    "studentMessage": previous}
 
 
+def bonus_xp(details, comment):
+    def words(value):
+        return sum(any(char.isalnum() for char in word) for word in value.split())
+
+    return 10 + 5 * words(comment) + sum(
+        (10 if value["sentiment"] else 0) + 5 * words(value["comment"]) for value in details.values())
+
+
+def can_earn_bonus(db, student_id, row):
+    release = db.get(TutorPaperRelease, UUID(row.items[0]["releaseId"]))
+    return bool(release and not db.scalar(select(PracticeFeedback.id).where(
+        PracticeFeedback.student_id == student_id, PracticeFeedback.question_id == release.question_id,
+        PracticeFeedback.part_label == release.part_label, PracticeFeedback.xp_awarded.is_(True),
+    ).limit(1)))
+
+
 @router.get("/practice/feedback/{set_ref}")
 def get_submission(set_ref: str, db: DB, principal: Student):
     if not eligible(db, principal.user.id):
@@ -129,8 +152,9 @@ def get_submission(set_ref: str, db: DB, principal: Student):
     if saved and saved.context.get("redacted"):
         raise DomainError("feedback_unavailable", "This report was removed.", 409)
     exchanges = saved.context["exchanges"] if saved else list(_exchanges(db, row))
-    return {"responses": exchanges, "saved": None if not saved else {
+    return {"responses": exchanges, "canEarnBonusXp": not saved and can_earn_bonus(db, principal.user.id, row), "saved": None if not saved else {
         "rating": saved.rating, "areas": saved.areas, "comment": saved.comment, "responseRef": saved.response_ref,
+        "details": saved.context.get("feedbackDetails", {}),
     }}
 
 
@@ -148,6 +172,10 @@ def submit(payload: PracticeFeedbackSubmission, db: DB, principal: StudentWrite)
     exchanges = saved.context["exchanges"] if saved else list(_exchanges(db, row))
     if payload.responseRef and not any(exchange["ref"] == payload.responseRef for exchange in exchanges):
         raise DomainError("feedback_response_invalid", "Select a response for this question.", 422)
+    details = {area: {"sentiment": detail.sentiment, "comment": detail.comment.strip()}
+               for area, detail in payload.details.items() if detail.sentiment or detail.comment.strip()}
+    legacy_areas = [area for area in payload.areas if not saved or area not in saved.context.get("feedbackDetails", {})]
+    areas = list(dict.fromkeys([*legacy_areas, *details]))
     awarded = False
     if saved is None:
         item = row.items[0]
@@ -155,11 +183,7 @@ def submit(payload: PracticeFeedbackSubmission, db: DB, principal: StudentWrite)
         if release is None:
             raise DomainError("feedback_question_not_found", "Practice question not found.", 404)
         state = tutor_question_sets._state(row)
-        prior = db.scalar(select(PracticeFeedback.id).where(
-            PracticeFeedback.student_id == student_id, PracticeFeedback.question_id == release.question_id,
-            PracticeFeedback.part_label == release.part_label, PracticeFeedback.xp_awarded.is_(True),
-        ).limit(1))
-        awarded = prior is None
+        awarded = can_earn_bonus(db, student_id, row)
         saved = PracticeFeedback(student_id=student_id, set_id=row.id, question_id=release.question_id,
             part_label=release.part_label, release_id=release.id, xp_awarded=awarded,
             context={"question": state.question, "answer": state.answer, "feedback": state.feedback,
@@ -169,17 +193,21 @@ def submit(payload: PracticeFeedbackSubmission, db: DB, principal: StudentWrite)
                      "paperId": release.snapshot["paperId"], "topicRefs": row.topic_refs, "topics": state.topicTitles,
                      "exchanges": exchanges})
         db.add(saved)
-    elif (saved.rating, saved.areas, saved.comment, saved.response_ref) != (
-            payload.rating, list(dict.fromkeys(payload.areas)), payload.comment.strip(), payload.responseRef):
+    elif (saved.rating, saved.areas, saved.comment, saved.response_ref, saved.context.get("feedbackDetails", {})) != (
+            payload.rating, areas, payload.comment.strip(), payload.responseRef, details):
         db.add(AuditEvent(actor_id=student_id, action="practice.feedback_edited",
                           target_type="practice_feedback", target_id=str(saved.id), event_data={}))
         saved.status = "new"
     saved.rating = payload.rating
-    saved.areas = list(dict.fromkeys(payload.areas))
+    saved.areas = areas
+    award = bonus_xp(details, payload.comment) if awarded else 0
+    saved.context = {**saved.context, "feedbackDetails": details}
+    if award:
+        saved.context = {**saved.context, "bonusXp": award}
     saved.comment = payload.comment.strip()
     saved.response_ref = payload.responseRef
     db.commit()
-    return {"id": saved.id, "rating": saved.rating, "xpAwarded": 10 if awarded else 0}
+    return {"id": saved.id, "rating": saved.rating, "xpAwarded": award}
 
 
 def report(row, user):
@@ -247,7 +275,7 @@ def detail(report_id: UUID, db: DB, _: Admin):
     if context["working"]:
         context["working"]["url"] = f"/api/v1/admin/practice/feedback/{row.id}/working"
     return {**report(row, user), "comment": row.comment, "note": row.note,
-            "responseRef": row.response_ref, "context": context,
+            "responseRef": row.response_ref, "details": context.pop("feedbackDetails", {}), "context": context,
             "reviewUrl": f"/admin/exam-documents/review/{context['paperId']}?record={quote(json.dumps(str(context['questionNumber'])), safe='')}"}
 
 

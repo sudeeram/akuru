@@ -2,6 +2,7 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -591,6 +592,56 @@ def guided_question_set_state(session_ref: str,
     session = tutor_sessions._owned_session(db, principal.user.id, session_ref, channel="guided")
     require_access(db, settings, principal, session)
     return tutor_question_sets.current(db, settings, principal, session)
+
+
+def _reviewed_guided_question(db, settings, principal, session_ref, set_ref):
+    from app.errors import DomainError
+    from app.models import TutorQuestionSet
+    from app.services import tutor_question_sets
+    session = tutor_sessions._owned_session(db, principal.user.id, session_ref, channel="guided")
+    row = db.scalar(select(TutorQuestionSet).where(
+        TutorQuestionSet.session_id == session.id, TutorQuestionSet.student_id == principal.user.id,
+        TutorQuestionSet.public_ref == set_ref, TutorQuestionSet.status == "completed",
+    ))
+    if not row or not row.provenance.get("guidedPractice") or len(row.items) != 1:
+        raise DomainError("practice_question_not_found", "Previous Practice question not found.", 404)
+    tutor_question_sets._check(db, settings, principal, session, row)
+    return tutor_question_sets._state(row, position=0)
+
+
+@router.get('/guided-practice/sessions/{session_ref}/question-set/{set_ref}/review',
+            response_model=TutorQuestionSetState)
+def review_guided_question(session_ref: str, set_ref: str,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    settings: Annotated[Settings, Depends(get_settings)], db: Annotated[Session, Depends(get_db)]):
+    state = _reviewed_guided_question(db, settings, principal, session_ref, set_ref)
+    state = state.model_copy(deep=True)
+    for key in ("assets", "answerAssets"):
+        for visual in (state.question or {}).get(key, []):
+            visual["url"] = visual["url"].replace("/question-set/assets/", f"/question-set/{set_ref}/review/assets/")
+    return state
+
+
+@router.get('/guided-practice/sessions/{session_ref}/question-set/{set_ref}/review/assets/{asset_id}')
+def reviewed_guided_asset(session_ref: str, set_ref: str, asset_id: uuid.UUID,
+    principal: Annotated[Principal, Depends(require_roles('student'))],
+    settings: Annotated[Settings, Depends(get_settings)], db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[ObjectStorage, Depends(get_storage)]):
+    from app.errors import DomainError
+    from app.models import DocumentAsset
+    state = _reviewed_guided_question(db, settings, principal, session_ref, set_ref)
+    question = state.question or {}
+    allowed = [*question.get("assets", []), *question.get("answerAssets", [])]
+    asset = db.get(DocumentAsset, asset_id) if any(
+        visual["url"].rsplit("/", 1)[-1] == str(asset_id) for visual in allowed) else None
+    if asset is None:
+        raise DomainError("practice_asset_missing", "Source not found.", 404)
+    try:
+        stored = storage.get(asset.object_key, asset.mime_type)
+    except FileNotFoundError:
+        raise DomainError("practice_asset_missing", "Source not found.", 404) from None
+    return Response(content=stored.content, media_type=stored.content_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get('/sessions/{session_ref}/question-set', response_model=TutorQuestionSetState | None)

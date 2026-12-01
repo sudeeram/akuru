@@ -1,3 +1,4 @@
+import { MonthlyAiCosts } from './shared-practice-help';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
@@ -24,6 +25,7 @@ type Wallet = {
   expiresAt: string | null;
   expired: boolean;
   textTokens: number;
+  lastAiUsedAt?: string | null;
   usageByFeature?: Record<string, { coins: number; units: number }>;
   features: Record<string, boolean>;
   navigation?: Record<string, boolean>;
@@ -76,9 +78,9 @@ const walletTimestamp = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Colombo',
 });
 
-export function StudentRewards({ wallet, updatedAt }: { wallet: Wallet; updatedAt: number }) {
+export function StudentRewards({ wallet }: { wallet: Wallet }) {
   return <div className="student-rewards" aria-label="Student rewards">
-    <StudentCoinIndicator wallet={wallet} updatedAt={updatedAt} />
+    <StudentCoinIndicator wallet={wallet} />
     <span className="student-xp" title="Lifetime experience points">
       <Star aria-hidden="true" className="student-reward-icon student-reward-icon--xp" />
       <span><strong>{(wallet.xp ?? 0).toLocaleString()}</strong> XP</span>
@@ -86,7 +88,7 @@ export function StudentRewards({ wallet, updatedAt }: { wallet: Wallet; updatedA
   </div>;
 }
 
-function StudentCoinIndicator({ wallet, updatedAt }: { wallet: Wallet; updatedAt: number }) {
+function StudentCoinIndicator({ wallet }: { wallet: Wallet }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const percent = Math.floor(wallet.percent);
   const color = wallet.percent < 10 ? '#ad2435' : wallet.percent < 20 ? '#a65c00' : '#08774c';
@@ -108,9 +110,9 @@ function StudentCoinIndicator({ wallet, updatedAt }: { wallet: Wallet; updatedAt
             <time dateTime={wallet.expiresAt}>{walletTimestamp.format(new Date(wallet.expiresAt))}</time>
           </> : 'No expiry yet'}
         </span>
-        {updatedAt > 0 && (
+        {wallet.lastAiUsedAt && (
           <span title="Sri Lanka time">
-            Last updated <time dateTime={new Date(updatedAt).toISOString()}>{walletTimestamp.format(updatedAt)}</time>
+            Last AI use <time dateTime={wallet.lastAiUsedAt}>{walletTimestamp.format(new Date(wallet.lastAiUsedAt))}</time>
           </span>
         )}
       </PopoverContent>
@@ -442,6 +444,7 @@ export function StaffCoinWorkspace({ actor, admin, accountsOnly = false, catalog
           </div>
         </nav>
       </section>}
+      {admin && !accountsOnly && <MonthlyAiCosts />}
       {admin && !accountsOnly && <section className="panel coin-workspace coin-cost-report"><h3>Provider cost reconciliation</h3>
         <form className="coin-cost-filters" onSubmit={(event) => {
           event.preventDefault();

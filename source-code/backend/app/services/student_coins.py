@@ -89,8 +89,13 @@ def snapshot(db, student_id, *, staff=False):
     baseline = wallet.baseline if wallet else 0
     tokens = db.scalar(select(func.coalesce(func.sum(AIInvocation.total_tokens), 0)).where(
         AIInvocation.actor_id == student_id))
+    last_invocation = db.scalar(select(func.max(AIInvocation.completed_at)).where(
+        AIInvocation.actor_id == student_id, AIInvocation.status == "completed"))
+    last_debit = db.scalar(select(func.max(StudentCoinEvent.created_at)).where(
+        StudentCoinEvent.student_id == student_id, StudentCoinEvent.kind == "debit"))
+    last_activity = max((value for value in (last_invocation, last_debit) if value is not None), default=None)
     result = dict(balance=balance, baseline=baseline, percent=(balance * 100 / baseline if baseline else 0),
-                  expiresAt=wallet.expires_at if wallet else None, expired=expired, textTokens=tokens)
+                  expiresAt=wallet.expires_at if wallet else None, expired=expired, textTokens=tokens, lastAiUsedAt=last_activity)
     if staff:
         usage = {}
         for entry in db.scalars(select(StudentCoinEvent).where(

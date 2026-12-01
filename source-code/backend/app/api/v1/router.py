@@ -40,3 +40,7 @@ api_router.include_router(practice_feedback.router)
 from app.api.v1 import practice_tutor
 
 api_router.include_router(practice_tutor.router)
+
+from app.api.v1 import shared_practice_help
+
+api_router.include_router(shared_practice_help.router)

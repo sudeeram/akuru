@@ -1,5 +1,6 @@
 import Image from 'next/image';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { Star } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, request, errorMessage } from '@/api';
 import { Button } from '@/components/ui/button';
@@ -8,11 +9,39 @@ import { TutorMessageContent } from './tutor-chat-elements';
 
 const faces = ['😞', '🙁', '😐', '🙂', '😄'];
 const ratings = ['Very dissatisfied', 'Dissatisfied', 'Neutral', 'Satisfied', 'Very satisfied'];
+const faceStyles = [
+  { colour: 'bg-red-500 text-red-950', mouth: 'top-[57%] h-[25%] rounded-t-full border-t-[0.17em]' },
+  { colour: 'bg-orange-400 text-orange-950', mouth: 'top-[61%] h-[17%] rounded-t-full border-t-[0.17em]' },
+  { colour: 'bg-amber-300 text-amber-950', mouth: 'top-[67%] h-[0.17em] rounded-full bg-current' },
+  { colour: 'bg-lime-400 text-lime-950', mouth: 'top-[56%] h-[19%] rounded-b-full border-b-[0.17em]' },
+  { colour: 'bg-emerald-500 text-emerald-950', mouth: 'top-[51%] h-[27%] rounded-b-full border-b-[0.17em]' },
+];
+
+function RatingFace({ index }: { index: number }) {
+  const style = faceStyles[index];
+  return <span aria-hidden="true" className={`relative block size-11 shrink-0 rounded-full text-base shadow-sm sm:size-12 ${style.colour}`}>
+    <span className="absolute left-[30%] top-[28%] h-[17%] w-[9%] rounded-full bg-current" />
+    <span className="absolute right-[30%] top-[28%] h-[17%] w-[9%] rounded-full bg-current" />
+    <span className={`absolute left-1/4 w-1/2 border-current ${style.mouth}`} />
+  </span>;
+}
+
 const areas = {
   question: 'Question wording or layout', visual: 'Visual or table', hint: 'AI hint', method: 'Method explanation',
   answer: 'Answer shown or marking guidance', scoring: 'AI scoring and feedback', tutor: 'Practice Tutor explanation', other: 'Something else',
 };
-type Submission = { rating: number; areas: string[]; comment: string; responseRef?: string | null };
+const criteria: Record<string, [string, string]> = {
+  question: ['Question is clear', 'Question wording should improve'],
+  visual: ['Diagram or table is clear', 'Diagram or table should improve'],
+  hint: ['Hint is helpful', 'Hint should improve'],
+  method: ['Method is easy to follow', 'Method explanation should improve'],
+  answer: ['Example answer is useful', 'Example answer should improve'],
+  scoring: ['AI marks and feedback make sense', 'AI marks or feedback should improve'],
+  tutor: ['Tutor explanation is helpful', 'Tutor explanation should improve'],
+  other: ['Something else worked well', 'Something else should improve'],
+};
+type DetailFeedback = { sentiment?: 'good' | 'improve' | null; comment: string };
+type Submission = { details?: Record<string, DetailFeedback>; rating: number; areas: string[]; comment: string; responseRef?: string | null };
 const accessPath = 'practice/feedback/access';
 export function usePracticeFeedbackAccess(actorRef: string) {
   return useQuery({
@@ -23,30 +52,58 @@ export function usePracticeFeedbackAccess(actorRef: string) {
 
 export function PracticeFeedbackControl({ setRef, saved }: { setRef: string; saved: (xp: number) => void }) {
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState(0);
+  const [earned, setEarned] = useState(0);
   return <div className="practice-feedback-control">
-    <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? 'Hide feedback form' : 'Give feedback'}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+    <Button type="button" className="bg-primary font-semibold text-primary-foreground shadow-md ring-2 ring-primary/30 hover:bg-primary/90" aria-expanded={open} onClick={() => { setPreview(0); setOpen(!open); }}>
+      {open ? 'Hide feedback form' : 'Give Feedback - Earn Bonus XP'}
     </Button>
-    {open && <FeedbackForm setRef={setRef} saved={xp => { setOpen(false); saved(xp); }} />}
+      {(open || earned > 0) && <output aria-live="polite" className="student-xp">
+        <Star aria-hidden="true" className="student-reward-icon student-reward-icon--xp" />
+        <span><strong>{open ? preview : earned}</strong> Bonus XP{open ? '' : ' earned'}</span>
+      </output>}
+    </div>
+    {open && <FeedbackForm setRef={setRef} onPreview={setPreview} saved={xp => {
+      setOpen(false); setPreview(0); setEarned(previous => xp || previous); saved(xp);
+    }} />}
   </div>;
 }
 
-function FeedbackForm({ setRef, saved }: { setRef: string; saved: (xp: number) => void }) {
+function FeedbackForm({ setRef, saved, onPreview }: { setRef: string; saved: (xp: number) => void; onPreview: (xp: number) => void }) {
   const result = useQuery({
     queryKey: ['practice-feedback-submission', setRef],
-    queryFn: () => api<{ saved: Submission | null; responses: { ref: string; text: string }[] }>(`practice/feedback/${setRef}`),
+    staleTime: 0,
+    queryFn: () => api<{ saved: Submission | null; canEarnBonusXp: boolean; responses: { ref: string; text: string }[] }>(`practice/feedback/${setRef}`),
   });
   if (result.error) return <p role="alert">{errorMessage(result.error)}</p>;
   if (!result.data) return <output>Loading feedback…</output>;
-  return <FeedbackFields setRef={setRef} initial={result.data.saved} responses={result.data.responses} saved={saved} />;
+  return <FeedbackFields setRef={setRef} initial={result.data.saved} responses={result.data.responses} saved={saved} canEarn={result.data.canEarnBonusXp} onPreview={onPreview} />;
 }
 
-function FeedbackFields({ setRef, initial, responses, saved }: {
-  setRef: string; initial: Submission | null; responses: { ref: string; text: string }[]; saved: (xp: number) => void;
+function FeedbackFields({ setRef, initial, responses, saved, canEarn, onPreview }: {
+  setRef: string; initial: Submission | null; responses: { ref: string; text: string }[]; saved: (xp: number) => void; canEarn: boolean; onPreview: (xp: number) => void;
 }) {
   const id = useId();
   const client = useQueryClient();
   const [value, setValue] = useState<Submission>(initial ?? { rating: 0, areas: [], comment: '', responseRef: null });
+  const words = (text: string) => text.split(/\s+/u).filter(word => /[\p{L}\p{N}]/u.test(word)).length;
+  const bonus = (value.rating ? 10 : 0) + 5 * words(value.comment) +
+    Object.values(value.details ?? {}).reduce((sum, row) => sum + (row.sentiment ? 10 : 0) + 5 * words(row.comment), 0);
+  useEffect(() => { onPreview(bonus); }, [bonus, onPreview]);
+
+  function selectAll(sentiment: 'good' | 'improve') {
+    setValue(previous => ({
+      ...previous,
+      details: {
+        ...previous.details,
+        ...Object.fromEntries(Object.keys(areas).filter(key => key !== 'other').map(key => [
+          key, { sentiment, comment: previous.details?.[key]?.comment ?? '' },
+        ])),
+      },
+    }));
+  }
+
   const submit = useMutation({
     mutationFn: () => api<{ xpAwarded: number }>('practice/feedback', { setRef, ...value }),
     onSuccess: async result => {
@@ -57,18 +114,70 @@ function FeedbackFields({ setRef, initial, responses, saved }: {
   return <form onSubmit={event => { event.preventDefault(); if (value.rating && !submit.isPending) submit.mutate(); }}>
     <fieldset disabled={submit.isPending}>
       <legend>How was this question experience?</legend>
-      <div className="practice-feedback-faces">{ratings.map((label, index) => <label key={label}>
-        <input type="radio" name={id} value={index + 1} required checked={value.rating === index + 1}
-          onChange={() => setValue({ ...value, rating: index + 1 })} />
-        <span aria-hidden="true">{faces[index]}</span><small>{label}</small>
-      </label>)}</div>
-      <details open={initial?.comment || initial?.areas.length ? true : undefined}>
-        <summary>Add details</summary>
-        <div className="practice-feedback-areas">{Object.entries(areas).map(([key, title]) => <label key={key}>
-          <input type="checkbox" checked={value.areas.includes(key)} onChange={event => setValue({
-            ...value, areas: event.target.checked ? [...value.areas, key] : value.areas.filter(area => area !== key),
-          })} />{title}
-        </label>)}</div>
+      {!canEarn && <p className="my-1 text-xs text-muted-foreground">
+        This question has already earned feedback XP. The badge shows the value of your selections. Saving again earns 0 additional XP.
+      </p>}
+      <div className="my-2 grid w-full grid-cols-3 gap-2 sm:grid-cols-5">
+        {ratings.map((label, index) => ({ label, index })).reverse().map(({ label, index }) => <label key={label} aria-label={label} className="relative min-w-0">
+          <input type="radio" className="peer sr-only" name={id} value={index + 1} required
+            checked={value.rating === index + 1} onChange={() => setValue({ ...value, rating: index + 1 })} />
+          <span className={`flex h-full min-h-24 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-md border-2 px-1 py-2 text-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-60 ${value.rating === index + 1 ? 'border-blue-700 bg-blue-100 ring-2 ring-blue-500 ring-offset-1' : 'border-border bg-background hover:bg-accent'}`}>
+            <RatingFace index={index} />
+            <span className="text-xs leading-tight font-medium wrap-break-word">{label}</span>
+            {value.rating === index + 1 && <span aria-hidden="true" className="rounded bg-blue-700 px-1 text-[10px] font-bold text-white">✓ Selected</span>}
+          </span>
+        </label>)}
+      </div>
+      <div className="my-2 overflow-hidden rounded-lg border border-border">
+        <table className="w-full table-fixed border-collapse text-left text-xs">
+          <thead className="border-b border-border bg-muted/80 text-foreground">
+            <tr>
+              <th scope="col" className="px-2 py-1.5 font-semibold">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>What AKURU is good at</span>
+                  <Button type="button" size="sm" variant="outline"
+                    className="h-auto min-h-6 whitespace-normal px-2 py-0.5 text-xs border-2! border-emerald-700! text-emerald-800 hover:bg-emerald-50"
+                    aria-label="All Good" onClick={() => selectAll('good')}>All Good</Button>
+                </div>
+              </th>
+              <th scope="col" className="px-2 py-1.5 font-semibold">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>What AKURU should improve on</span>
+                  <Button type="button" size="sm" variant="outline"
+                    className="h-auto min-h-6 whitespace-normal px-2 py-0.5 text-xs border-2! border-amber-700! text-amber-900 hover:bg-amber-50"
+                    aria-label="Improve Everything" onClick={() => selectAll('improve')}>Improve Everything</Button>
+                </div>
+              </th>
+              <th scope="col" className="px-2 py-1.5 font-semibold">Comment <span className="font-normal">(optional)</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(areas).map(([key, title]) => {
+              const [good, improve] = criteria[key];
+              const row = value.details?.[key] ?? { sentiment: null, comment: '' };
+              function change(detail: DetailFeedback) {
+                setValue(previous => ({
+                  ...previous,
+                  details: { ...previous.details, [key]: detail },
+                }));
+              }
+              return <tr key={key} className="border-b border-border/70 align-middle last:border-b-0 even:bg-muted/30 hover:bg-muted/50">
+                <td className="px-2 py-1"><label className="flex cursor-pointer items-center gap-2.5 leading-tight wrap-break-word">
+                  <input type="checkbox" className="size-3.5 shrink-0 accent-primary" checked={row.sentiment === 'good'}
+                    onChange={event => change({ ...row, sentiment: event.target.checked ? 'good' : null })} />{good}
+                </label></td>
+                <td className="px-2 py-1"><label className="flex cursor-pointer items-center gap-2.5 leading-tight wrap-break-word">
+                  <input type="checkbox" className="size-3.5 shrink-0 accent-primary" checked={row.sentiment === 'improve'}
+                    onChange={event => change({ ...row, sentiment: event.target.checked ? 'improve' : null })} />{improve}
+                </label></td>
+                <td className="px-2 py-1"><input type="text" maxLength={500} aria-label={`Comment about ${title}`}
+                  className="feedback-comment-input block w-full min-w-0 rounded-sm border border-input bg-background px-1.5 py-0"
+                  value={row.comment} onChange={event => change({ ...row, comment: event.target.value })} /></td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
         {responses.length > 0 && <label>Response you’re referring to
           <select value={value.responseRef ?? ''} onChange={event => setValue({ ...value, responseRef: event.target.value || null })}>
             <option value="">Whole question experience</option>
@@ -77,11 +186,10 @@ function FeedbackFields({ setRef, initial, responses, saved }: {
             </option>)}
           </select>
         </label>}
-        <label>Comment (optional)
-          <textarea maxLength={2000} rows={3} value={value.comment}
+        {initial?.comment && <label>Original general comment
+          <textarea maxLength={2000} rows={2} value={value.comment}
             onChange={event => setValue({ ...value, comment: event.target.value })} />
-        </label>
-      </details>
+        </label>}
       <Button type="submit" disabled={!value.rating || submit.isPending}>{initial ? 'Update feedback' : 'Submit feedback'}</Button>
     </fieldset>
     {submit.error && <p role="alert">{errorMessage(submit.error)}</p>}
@@ -111,7 +219,7 @@ type Report = { id: string; paper: string; student: string; questionLabel: strin
   areas: string[]; createdAt: string; revision: number; subjectId: string; distribution: Record<string, number> };
 type Visual = { url: string; alt: string };
 type Detail = Report & {
-  comment: string; note: string; responseRef?: string; reviewUrl?: string;
+  comment: string; details?: Record<string, DetailFeedback>; note: string; responseRef?: string; reviewUrl?: string;
   context: { question: { sharedStem?: string; prompt: string; assets?: Visual[]; answerAssets?: Visual[];
     markingGuidance?: { code?: string; text?: string }[]; alternatives?: string[];
     suggestedAnswer?: string; choices?: {value: string; label: string}[]; responseType?: string };
@@ -192,6 +300,11 @@ function ReportDetail({ report, close }: { report: Detail; close: () => void }) 
     <p>{report.student} · Version {report.revision} · {ratings[report.rating - 1]}</p>
     <p>{report.areas.map(area => areas[area as keyof typeof areas]).join(' · ')}</p>
     {report.comment && <p>{report.comment}</p>}
+    {Object.entries(report.details ?? {}).map(([key, detail]) => <div key={key} className="rounded-md border border-border p-2">
+      <strong>{areas[key as keyof typeof areas]}</strong>
+      {detail.sentiment && <span> · {detail.sentiment === 'good' ? 'Worked well' : 'Should improve'}</span>}
+      {detail.comment && <p className="whitespace-pre-wrap">{detail.comment}</p>}
+    </div>)}
     {report.reviewUrl && <a href={report.reviewUrl}>Open question review</a>}
     <h3>Question shown</h3>
     <TutorMessageContent content={[context.question.sharedStem, context.question.prompt].filter(Boolean).join('\n\n')} />

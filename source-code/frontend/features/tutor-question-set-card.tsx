@@ -8,9 +8,9 @@ import { TutorQuestionContent } from './tutor-question-content';
 import { TutorMessageContent } from './tutor-chat-elements';
 import { DeterministicAnswerInput } from './deterministic-answer-input';
 
-export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorkingUpload, workingUrl, help, answerDeadline, paused = false, onAnswerChange}: {
+export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorkingUpload, workingUrl, help, answerDeadline, paused = false, onAnswerChange, reviewing = false}: {
   value: TutorQuestionSet; busy: boolean; send: (text: string, file?: File) => Promise<boolean | void>; nextLabel?: string;
-  allowWorkingUpload?: boolean; workingUrl?: string; help?: ReactNode; answerDeadline?: number; paused?: boolean; onAnswerChange?: () => void;
+  allowWorkingUpload?: boolean; workingUrl?: string; help?: ReactNode; answerDeadline?: number; paused?: boolean; onAnswerChange?: () => void; reviewing?: boolean;
 }) {
   const [draft, setDraft] = useState('');
   const [working, setWorking] = useState<File>();
@@ -32,6 +32,8 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
   const layout = tutorQuestionLayout(q?.prompt ?? '', partAssets.map((asset) => asset.alt));
   const f = value.feedback;
   const waiting = value.itemStatus === 'awaiting_answer';
+  const status = value.answer != null ? 'Answered' : value.itemStatus === 'skipped' ? 'Skipped'
+    : value.itemStatus === 'revealed' ? 'Answer revealed' : 'Unanswered';
   return <section className={value.guidedPractice ? "panel stack guided-item-card" : "panel stack"} aria-label="Topic practice set">
     <header className={value.guidedPractice ? "guided-item-heading" : undefined}>
       <small>{value.sourceKind === 'generated' ? 'AKURU-GENERATED EXAM-STYLE PRACTICE' : 'ORIGINAL PAST-PAPER PRACTICE'}</small>
@@ -39,12 +41,13 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
       {value.guidedPractice && q && <div className="guided-item-source">
         <strong>{q.sourceLabel} · {formatTutorQuestionLabel(q.label)}</strong>
         <span className="guided-marks-label">{q.marks} {q.marks === 1 ? 'mark' : 'marks'}</span>
+        <span className={`rounded-full px-2 py-1 text-xs font-semibold ${status === 'Answered' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}`}>{status}</span>
       </div>}
       {!value.guidedPractice && <><p>Question {Math.min(value.position, value.availableCount)} of {value.availableCount} · {value.completedCount} completed · {value.status}</p>
       <progress aria-label="Practice set progress" value={value.completedCount} max={value.availableCount} style={{width: '100%'}} /></>}
       {value.message && <output>{value.message}</output>}
     </header>
-    {value.status === 'active' && q && <>
+    {(value.status === 'active' || reviewing) && q && <>
       {!value.guidedPractice && <p><strong>{q.sourceLabel} · {formatTutorQuestionLabel(q.label)}</strong> · {q.marks} {q.marks === 1 ? 'mark' : 'marks'}</p>}
       <TutorQuestionContent content={shared.beforeVisuals} />
       {sharedAssets.map((asset) => <LearningImage key={asset.url} src={asset.url} description={asset.alt} />)}
@@ -56,7 +59,7 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
         {workingUrl ? <a href={workingUrl}>{value.working.name}</a> : value.working.name}
       </p>}
       {value.answer && <details><summary>Your saved response</summary><p style={{whiteSpace: 'pre-wrap'}}>{value.answer}</p></details>}
-      {waiting && <form className="stack" onChangeCapture={onAnswerChange} onSubmit={async event => {
+      {waiting && !reviewing && <form className="stack" onChangeCapture={onAnswerChange} onSubmit={async event => {
         event.preventDefault();
         if ((draft.trim() || working) && !answerDisabled && !workingError &&
             await send(`My answer: ${draft.trim()}`, working) !== false) {
@@ -105,7 +108,7 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
           {workingError && <p className="error" role="alert">{workingError}</p>}
         </div>}
         <Button type="submit" disabled={answerDisabled || !!workingError ||
-          (allowWorkingUpload && q.responseType === 'drawing' ? !working : !draft.trim() && !working)}>Submit for feedback</Button>
+          (allowWorkingUpload && q.responseType === 'drawing' ? !working : !draft.trim() && !working)}>{value.guidedPractice ? 'Check my answer' : 'Submit for feedback'}</Button>
       </form>}
       {value.reward && <p className="guided-reward" aria-live="polite">
         <strong>+{value.reward.xp} XP</strong>
@@ -122,7 +125,7 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
         {f.uncertainty && <p><strong>Uncertainty:</strong> {f.uncertainty}</p>}
       </div>}
     </>}
-    {value.status === 'active' && <div className="guided-item-actions"><div className="guided-help-actions">
+    {!reviewing && value.status === 'active' && <div className="guided-item-actions"><div className="guided-help-actions">
       {!q && <Button disabled={practiceActionDisabled} onClick={() => void send('Retry generation')}>Retry generation</Button>}
       {value.itemStatus === 'feedback_unavailable' && <Button disabled={practiceActionDisabled} onClick={() => void send('Retry feedback')}>Retry feedback</Button>}
       {waiting && <>
@@ -146,7 +149,7 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
       </div>
     </div>}
     {help}
-    {q && value.status === "active" && <>
+    {q && (value.status === "active" || reviewing) && <>
       {value.guidedPractice && value.itemStatus === 'revealed' && q.suggestedAnswer && (
         <section className="panel guided-feedback-detail">
           <h4>Example answer</h4><TutorMessageContent content={q.suggestedAnswer} />
@@ -163,7 +166,7 @@ export function TutorQuestionSetCard({value, busy, send, nextLabel, allowWorking
         {q.examinerAdvice && q.examinerAdvice.length > 0 && <details><summary>Reviewed examiner guidance</summary>{q.examinerAdvice.map((text, i) => <p key={i}>{text}</p>)}</details>}
       </details>}
     </>}
-    {value.status !== 'active' && <div><p>
+    {!reviewing && value.status !== 'active' && <div><p>
       Indicative total for unassisted scored answers: {value.summary.indicativeMarks || 0}/{value.summary.maximumMarks || 0}.
       {' '}{value.summary.assistedOrSkipped || 0} assisted or skipped. These results are not certified mastery measurements.
     </p>

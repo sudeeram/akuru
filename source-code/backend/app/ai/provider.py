@@ -131,6 +131,13 @@ class OpenAIProvider:
                         break
                     time.sleep(min(0.25 * (2 ** (attempts - 1)), 1.0))
                 except _TRANSIENT as exc:
+                    if request.metadata.get("shared_help_id"):
+                        # The provider may have accepted a timed-out request. Keep
+                        # the shared claim and avoid another billable attempt.
+                        raise AIProviderError(
+                            "shared_help_provider_outcome_unknown",
+                            "The shared help request could not be confirmed.",
+                        ) from exc
                     last_error = exc
                     if attempts > self.max_retries:
                         break

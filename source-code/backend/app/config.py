@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     evidence_ai_max_output_tokens: int = Field(default=8_000, ge=1_000, le=16_000)
     course_only_enrolment: bool = False
     student_coins_enforced: bool = False
+    shared_practice_help_paper_ids: list[str] = Field(default_factory=list)
     ai_usd_rates: dict[str, tuple[float, float]] = Field(default_factory=dict)
     tutor_text_pilot: TutorTextPilot | None = None
     tutor_supplementary_enabled: bool = False

@@ -17,6 +17,7 @@ from app.models import (
     AuditEvent,
     EducationalMedia,
     PracticeFeedback,
+    SharedPracticeDelivery,
     TutorSession,
     TutorTurn,
 )
@@ -70,8 +71,10 @@ def purge(*, student_id: uuid.UUID | None = None, dry_run: bool = True) -> dict[
                 PracticeFeedback.student_id == student_id, PracticeFeedback.context["redacted"].as_string().is_(None))))
             counts["practiceFeedbackRedacted"] = len(feedback)
         if dry_run: return counts
+        if student_id:
+            db.execute(delete(SharedPracticeDelivery).where(SharedPracticeDelivery.student_id == student_id))
         for row in feedback:
-            row.context = {"redacted": "true"}
+            row.context = {"redacted": "true", "bonusXp": row.context.get("bonusXp", 10)}
             row.areas, row.comment, row.note, row.response_ref = [], "", "", None
         for row in working:
             storage.delete(row.object_key)
@@ -92,7 +95,11 @@ def purge(*, student_id: uuid.UUID | None = None, dry_run: bool = True) -> dict[
             storage.delete(row.object_key); db.delete(row)
         if student_id is None:
             db.execute(delete(AuditEvent).where(AuditEvent.created_at < now - timedelta(days=settings.audit_retention_days)))
-        db.commit(); return counts
+        db.commit()
+        if student_id is None:
+            from app.services.shared_practice_help import close_months
+            close_months(db, now)
+        return counts
 
 
 def main():
